@@ -1,6 +1,6 @@
 """自动字幕流水线模块。
 
-串联 提取音频 → ASR 识别 → 生成 SRT → 嵌入视频 完整流程。
+串联 提取音频 → ASR 识别 → 生成 SRT → [可选翻译] → 嵌入视频 完整流程。
 """
 
 import os
@@ -10,12 +10,13 @@ from typing import Callable, Optional
 from src.modules.extract_audio import run as extract_audio
 from src.modules.asr import ASRManager
 from src.modules.subtitle import SubtitleAdder
+from src.modules.translator import BingTranslator, TargetLanguage
 from src.utils.file_helper import validate_file_exists, get_file_format
 from src.utils.config import config
 
 
 class AutoSubtitlePipeline:
-    """自动字幕流水线，串联 提取音频 → ASR 识别 → 生成 SRT → 嵌入字幕 四个步骤。
+    """自动字幕流水线，串联 提取音频 → ASR 识别 → 生成 SRT → [可选翻译] → 嵌入字幕 五个步骤。
 
     Args:
         video_path: 视频文件路径
@@ -24,14 +25,17 @@ class AutoSubtitlePipeline:
         subtitle_style: 字幕样式参数字典（font_size, font_color, ...）
         keep_temp: 是否保留中间临时文件
         output_dir: 输出目录，None 时使用视频所在目录
+        target_language: 目标语言名称，如"英语""日语""韩语"，None 时不翻译只原样嵌入
+        subtitle_mode: 字幕模式，"hard" 硬字幕（嵌入画面）或 "soft" 软字幕（独立轨道）
     """
 
-    STAGES = [
+    STAGES_BASE = [
         ("extract", "正在提取音频"),
         ("asr", "正在语音识别"),
         ("srt", "正在生成字幕"),
-        ("embed", "正在嵌入字幕"),
     ]
+    STAGE_TRANSLATE = ("translate", "正在翻译字幕")
+    STAGE_EMBED = ("embed", "正在嵌入字幕")
 
     def __init__(
         self,
@@ -41,6 +45,8 @@ class AutoSubtitlePipeline:
         subtitle_style: Optional[dict] = None,
         keep_temp: bool = False,
         output_dir: Optional[str] = None,
+        target_language: Optional[str] = None,
+        subtitle_mode: str = "hard",
     ):
         # 校验视频文件
         validate_file_exists(video_path)
@@ -58,12 +64,32 @@ class AutoSubtitlePipeline:
                 f"可选：{', '.join(ASRManager.BACKENDS)}"
             )
 
+        # 校验目标语言
+        if target_language is not None:
+            lang = TargetLanguage.from_label(target_language)
+            if lang is None:
+                supported = ", ".join(TargetLanguage.labels())
+                raise ValueError(
+                    f"不支持的目标语言：{target_language}，"
+                    f"可选：{supported}"
+                )
+
+        # 校验字幕模式
+        if subtitle_mode not in ("hard", "hard-cuda", "soft"):
+            raise ValueError(
+                f"不支持的字幕模式：{subtitle_mode}，"
+                f"可选：hard（硬字幕CPU）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕）"
+            )
+
         self.video_path = video_path
         self.asr_backend = asr_backend
         self.asr_kwargs = asr_kwargs or {}
         self.subtitle_style = subtitle_style or {}
         self.keep_temp = keep_temp
         self.output_dir = output_dir
+        self.target_language = target_language
+        self.subtitle_mode = subtitle_mode
+        self.nvenc_preset = self.subtitle_style.get("nvenc_preset", "p4")
 
         # 解析视频文件名
         video_path_obj = Path(video_path)
@@ -79,6 +105,15 @@ class AutoSubtitlePipeline:
                 config.default_output_dir_name,
             )
         os.makedirs(self._out_dir, exist_ok=True)
+
+    @property
+    def STAGES(self) -> list:
+        """返回当前流水线阶段列表（根据配置动态生成）。"""
+        stages = list(self.STAGES_BASE)
+        if self.target_language:
+            stages.append(self.STAGE_TRANSLATE)
+        stages.append(self.STAGE_EMBED)
+        return stages
 
     @property
     def _temp_wav_path(self) -> str:
@@ -174,7 +209,20 @@ class AutoSubtitlePipeline:
             stage_callback("srt", 100, "字幕文件生成完成")
 
             # ================================================================
-            # Stage 4: 嵌入字幕
+            # Stage 4 (可选): 翻译字幕
+            # ================================================================
+            if self.target_language:
+                stage_callback("translate", 0, f"开始翻译为{self.target_language}...")
+
+                lang = TargetLanguage.from_label(self.target_language)
+                translator = BingTranslator(target_language=lang)
+                translator.translate_srt(srt_path, srt_path)
+                translator.stop()
+
+                stage_callback("translate", 100, f"翻译为{self.target_language}完成")
+
+            # ================================================================
+            # Stage 5 (原 Stage 4): 嵌入字幕
             # ================================================================
             stage_callback("embed", 0, "开始嵌入字幕...")
 
@@ -187,8 +235,9 @@ class AutoSubtitlePipeline:
             adder = SubtitleAdder(
                 video_path=self.video_path,
                 subtitle_path=srt_path,
-                mode="hard",
+                mode=self.subtitle_mode,
                 output_path=self._output_video_path,
+                nvenc_preset=self.nvenc_preset,
                 **style_kwargs,
             )
             embed_result = adder.run()

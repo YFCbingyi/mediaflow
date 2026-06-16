@@ -51,7 +51,7 @@ _POSITION_MAP: Dict[str, int] = {
 }
 
 # 支持的字幕模式
-_SUPPORTED_MODES = ("hard", "soft")
+_SUPPORTED_MODES = ("hard", "hard-cuda", "soft")
 
 # FFmpeg 执行超时时间（秒）
 _FFMPEG_TIMEOUT = 7200
@@ -268,16 +268,22 @@ class SubtitleAdder:
     支持给视频添加硬字幕（嵌入画面）或软字幕（独立轨道）。
     支持 SRT、ASS、LRC 三种字幕格式输入。
 
+    三种字幕模式：
+    - "hard"：硬字幕，使用 CPU（libx264）编码嵌入视频画面
+    - "hard-cuda"：硬字幕，使用 NVIDIA GPU（h264_nvenc）加速编码
+    - "soft"：软字幕，字幕作为独立轨道封装，不修改画面
+
     Attributes:
         video_path: 视频文件路径
         subtitle_path: 字幕文件路径
-        mode: 字幕模式，"hard"（硬字幕）或 "soft"（软字幕）
+        mode: 字幕模式，"hard"、"hard-cuda" 或 "soft"
         font_name: 字体名称
         font_size: 字号
         font_color: 字体颜色
         font_outline: 描边颜色
         position: 字幕位置
         output_path: 输出路径
+        nvenc_preset: NVIDIA NVENC 编码预设（仅 hard-cuda 模式有效）
     """
 
     def __init__(
@@ -291,19 +297,21 @@ class SubtitleAdder:
         font_outline: str = "black",
         position: str = "bottom",
         output_path: Optional[str] = None,
+        nvenc_preset: str = "p4",
     ):
         """初始化字幕添加器。
 
         Args:
             video_path: 视频文件路径
             subtitle_path: 字幕文件路径（支持 SRT/ASS/LRC 格式）
-            mode: 字幕模式，"hard"（硬字幕）或 "soft"（软字幕），默认 "hard"
+            mode: 字幕模式，"hard"（硬字幕CPU）、"hard-cuda"（硬字幕GPU加速）或 "soft"（软字幕），默认 "hard"
             font_name: 字体名称，默认 "Microsoft YaHei"（微软雅黑）
             font_size: 字号，默认 24
             font_color: 字体颜色，默认 "white"
             font_outline: 描边颜色，默认 "black"
             position: 字幕位置，默认 "bottom"（底部居中）
             output_path: 输出路径（可选，默认自动生成）
+            nvenc_preset: NVENC 编码预设，默认 "p4"，可选 p1~p7（p1 最快，p7 最慢质量最好）
 
         Raises:
             ValueError: 参数校验失败时抛出中文异常
@@ -336,6 +344,7 @@ class SubtitleAdder:
         self.font_outline = font_outline
         self.position = position
         self.output_path = output_path
+        self.nvenc_preset = nvenc_preset
 
     # ----------------------------------------------------------
     # 内部校验
@@ -411,6 +420,8 @@ class SubtitleAdder:
 
             if self.mode == "hard":
                 cmd = self._build_hard_cmd(ffmpeg_path, actual_subtitle, output)
+            elif self.mode == "hard-cuda":
+                cmd = self._build_hard_cuda_cmd(ffmpeg_path, actual_subtitle, output)
             else:
                 cmd = self._build_soft_cmd(ffmpeg_path, actual_subtitle, output)
 
@@ -487,6 +498,41 @@ class SubtitleAdder:
             "-crf", "23",
             "-preset", "fast",
             "-c:a", "copy",
+            "-y",
+            output,
+        ]
+
+    def _build_hard_cuda_cmd(
+        self, ffmpeg_path: str, subtitle: str, output: str
+    ) -> List[str]:
+        """构建硬字幕 CUDA 加速模式的 FFmpeg 命令。
+
+        使用 NVIDIA GPU（h264_nvenc）硬件编码加速。
+        注意：不额外使用 -hwaccel cuda，避免字幕滤镜与 GPU 解码冲突。
+
+        Args:
+            ffmpeg_path: FFmpeg 可执行文件路径
+            subtitle: 字幕文件路径
+            output: 输出文件路径
+
+        Returns:
+            FFmpeg 命令行参数列表
+        """
+        filter_str = _build_subtitles_filter_str(
+            subtitle,
+            self.font_name,
+            self.font_size,
+            self.font_color,
+            self.font_outline,
+            self.position,
+        )
+        return [
+            ffmpeg_path,
+            "-i", self.video_path,
+            "-vf", filter_str,
+            "-c:a", "copy",
+            "-c:v", "h264_nvenc",
+            "-preset", self.nvenc_preset,
             "-y",
             output,
         ]
@@ -589,6 +635,7 @@ class SubtitleAdder:
                     font_outline=task.get("font_outline", "black"),
                     position=task.get("position", "bottom"),
                     output_path=task.get("output_path"),
+                    nvenc_preset=task.get("nvenc_preset", "p4"),
                 )
                 result = adder.run()
                 result["input"] = {

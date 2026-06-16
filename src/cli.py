@@ -10,6 +10,7 @@
 - lyric: 音频歌词嵌入
 - asr: 语音识别（必剪/剪映/Whisper）
 - auto-subtitle: 一键视频自动加字幕
+- webui: 启动 Gradio 图形界面
 """
 
 import logging
@@ -504,9 +505,12 @@ def auto_subtitle(
     font_name: Optional[str] = typer.Option(None, "--font-name", help="字幕字体名称（默认微软雅黑）"),
     font_size: Optional[int] = typer.Option(None, "--font-size", help="字幕字号（默认 24）"),
     font_color: Optional[str] = typer.Option(None, "--font-color", help="字幕颜色（默认 white）"),
+    target_lang: Optional[str] = typer.Option(None, "--target-lang", "-t", help="翻译目标语言，如：英语/日语/韩语（不指定则不翻译）"),
+    subtitle_mode: str = typer.Option("hard", "--subtitle-mode", "-sm", help="字幕模式：hard（硬字幕CPU）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕独立轨道）"),
+    nvenc_preset: str = typer.Option("p4", "--nvenc-preset", help="NVENC 编码预设 p1~p7（仅 hard-cuda 模式，p1最快p7质量最好）"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
 ):
-    """视频自动加字幕：提取音频 → 语音识别 → 生成 SRT 字幕 → 硬字幕嵌入视频。"""
+    """视频自动加字幕：提取音频 → 语音识别 → 生成 SRT 字幕 → 嵌入字幕（支持硬字幕/软字幕）。"""
     setup_logging(verbose)
     from src.modules.auto_subtitle import AutoSubtitlePipeline
 
@@ -542,6 +546,7 @@ def auto_subtitle(
                 style_kwargs["font_size"] = font_size
             if font_color:
                 style_kwargs["font_color"] = font_color
+            style_kwargs["nvenc_preset"] = nvenc_preset
 
             pipeline = AutoSubtitlePipeline(
                 video_path=video_path,
@@ -550,6 +555,8 @@ def auto_subtitle(
                 subtitle_style=style_kwargs,
                 keep_temp=keep_temp,
                 output_dir=output,
+                target_language=target_lang,
+                subtitle_mode=subtitle_mode,
             )
             logger.info(f"自动字幕流水线启动：后端={backend}, 语言={language or '自动'}")
             result = pipeline.run()
@@ -560,6 +567,35 @@ def auto_subtitle(
 
     if not all_success:
         raise typer.Exit(code=1)
+
+
+# ============================================================
+# 10. webui - 启动 Gradio 图形界面
+# ============================================================
+
+@app.command(help="启动 Gradio 图形界面")
+def webui(
+    port: int = typer.Option(7860, "--port", "-p", help="Web 服务端口号"),
+    host: str = typer.Option("127.0.0.1", "--host", "-H", help="绑定地址"),
+    share: bool = typer.Option(False, "--share", "-s", help="创建公开共享链接"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
+):
+    """启动 Gradio Web 图形界面。"""
+    setup_logging(verbose)
+    try:
+        import gradio as gr
+    except ImportError:
+        logger.error("请先安装 gradio: pip install gradio>=5.0.0")
+        raise typer.Exit(code=1)
+
+    from src.webui.app import create_app
+    logger.info(f"正在启动 WebUI (http://{host}:{port})...")
+    app = create_app()
+    app.queue(default_concurrency_limit=5).launch(
+        server_name=host,
+        server_port=port,
+        share=share,
+    )
 
 
 # ============================================================
