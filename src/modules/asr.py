@@ -1065,6 +1065,7 @@ class WhisperCppASR:
                     stderr=subprocess.PIPE,
                     text=True,
                     encoding="utf-8",
+                    errors="replace",
                     bufsize=1,
                 )
 
@@ -1145,16 +1146,22 @@ class WhisperCppASR:
 # ==============================================================================
 
 class WhisperPythonASR:
-    """基于 OpenAI Whisper Python 包的本地语音识别后端。
+    """基于 OpenAI Whisper（支持 faster-whisper）的本地语音识别后端。
 
-    使用 whisper Python 库（pip install openai-whisper）进行本地识别。
-    模型自动下载，支持 GPU 加速（CUDA/MPS）。
+    自动检测 faster-whisper（pip install faster-whisper），
+    未安装时自动 fallback 到 openai-whisper（pip install openai-whisper）。
+
+    faster-whisper 额外支持 compute_type（int8 量化加速）和 vad_filter 参数。
 
     Args:
         audio_input: 音频文件路径或字节数据
         model_name: Whisper 模型名称，可选 tiny/base/small/medium/large（默认 base）
         language: 语言代码，如 "zh"、"en"（为 None 时自动检测）
         device: 运行设备，可选 "auto"（默认，自动选择 GPU/CPU）、"cpu"、"cuda"、"mps"
+        beam_size: 束搜索宽度（默认 5）
+        temperature: 解码温度（默认 0.0）
+        vad_filter: 是否启用 VAD 过滤（仅 faster-whisper 有效，默认 False）
+        compute_type: 计算类型（仅 faster-whisper 有效），可选 "float16"/"int8"/"float32"（默认 "float16"）
 
     Raises:
         FileNotFoundError: 音频文件不存在
@@ -1164,12 +1171,21 @@ class WhisperPythonASR:
     def __init__(self, audio_input: Union[str, bytes],
                  model_name: str = "base",
                  language: Optional[str] = None,
-                 device: str = "auto"):
+                 device: str = "auto",
+                 beam_size: int = 5,
+                 temperature: float = 0.0,
+                 vad_filter: bool = False,
+                 compute_type: str = "float16"):
         self.audio_input = audio_input
         self.model_name = model_name
         self.language = language
         self.device = device
+        self.beam_size = beam_size
+        self.temperature = temperature
+        self.vad_filter = vad_filter
+        self.compute_type = compute_type
         self._model = None
+        self._using_faster = False
 
         if isinstance(audio_input, str):
             validate_file_exists(audio_input)
@@ -1178,9 +1194,7 @@ class WhisperPythonASR:
             self.file_binary = audio_input
 
     def _load_model(self):
-        """加载 Whisper 模型，优先使用 GPU。"""
-        import whisper
-
+        """加载 Whisper 模型，优先使用 faster-whisper，fallback 到 openai-whisper。"""
         if self._model is not None:
             return
 
@@ -1197,7 +1211,23 @@ class WhisperPythonASR:
         else:
             compute_device = self.device
 
+        # 优先使用 faster-whisper（支持 compute_type/vad_filter）
+        try:
+            from faster_whisper import WhisperModel
+            self._model = WhisperModel(
+                self.model_name,
+                device=compute_device,
+                compute_type=self.compute_type,
+            )
+            self._using_faster = True
+            return
+        except ImportError:
+            pass
+
+        # fallback: openai-whisper
+        import whisper
         self._model = whisper.load_model(self.model_name, device=compute_device)
+        self._using_faster = False
 
     def run(self, callback: Optional[Callable[[int, str], None]] = None,
             **kwargs) -> ASRData:
@@ -1241,25 +1271,55 @@ class WhisperPythonASR:
         callback(20, "正在识别音频内容...")
 
         try:
-            transcribe_kwargs = {"word_timestamps": True}
+            transcribe_kwargs = {}
             if self.language:
                 transcribe_kwargs["language"] = self.language
 
-            result = self._model.transcribe(audio_path, **transcribe_kwargs)
+            # V2.0: 新增解码参数调优
+            if self.beam_size is not None:
+                transcribe_kwargs["beam_size"] = self.beam_size
+            if self.temperature is not None:
+                transcribe_kwargs["temperature"] = self.temperature
 
-            callback(80, f"检测到语言：{result.get('language', 'unknown')}，正在生成字幕...")
+            if self._using_faster:
+                # faster-whisper API：transcribe() 返回 (segments_generator, info)
+                transcribe_kwargs["vad_filter"] = self.vad_filter
+                segments_gen, info = self._model.transcribe(
+                    audio_path, **transcribe_kwargs
+                )
+                detected_language = info.language
 
-            segments = []
-            for seg in result.get("segments", []):
-                text = seg.get("text", "").strip()
-                if not text:
-                    continue
-                start_ms = int(seg["start"] * 1000)
-                end_ms = int(seg["end"] * 1000)
-                segments.append(ASRDataSeg(text, start_ms, end_ms))
+                callback(80, f"检测到语言：{detected_language}，正在生成字幕...")
 
-            callback(100, "识别完成")
-            return ASRData(segments)
+                segments = []
+                for seg in segments_gen:
+                    text = seg.text.strip()
+                    if not text:
+                        continue
+                    start_ms = int(seg.start * 1000)
+                    end_ms = int(seg.end * 1000)
+                    segments.append(ASRDataSeg(text, start_ms, end_ms))
+
+                callback(100, "识别完成")
+                return ASRData(segments)
+            else:
+                # openai-whisper API：transcribe() 返回 dict
+                transcribe_kwargs["word_timestamps"] = True
+                result = self._model.transcribe(audio_path, **transcribe_kwargs)
+
+                callback(80, f"检测到语言：{result.get('language', 'unknown')}，正在生成字幕...")
+
+                segments = []
+                for seg in result.get("segments", []):
+                    text = seg.get("text", "").strip()
+                    if not text:
+                        continue
+                    start_ms = int(seg["start"] * 1000)
+                    end_ms = int(seg["end"] * 1000)
+                    segments.append(ASRDataSeg(text, start_ms, end_ms))
+
+                callback(100, "识别完成")
+                return ASRData(segments)
 
         finally:
             # 清理临时文件

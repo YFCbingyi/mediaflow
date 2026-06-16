@@ -508,6 +508,16 @@ def auto_subtitle(
     target_lang: Optional[str] = typer.Option(None, "--target-lang", "-t", help="翻译目标语言，如：英语/日语/韩语（不指定则不翻译）"),
     subtitle_mode: str = typer.Option("hard", "--subtitle-mode", "-sm", help="字幕模式：hard（硬字幕CPU）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕独立轨道）"),
     nvenc_preset: str = typer.Option("p4", "--nvenc-preset", help="NVENC 编码预设 p1~p7（仅 hard-cuda 模式，p1最快p7质量最好）"),
+    denoise: bool = typer.Option(False, "--denoise/--no-denoise", help="启用降噪滤镜（highpass+lowpass 过滤背景噪音）"),
+    highpass: float = typer.Option(200, help="高通滤波器频率 (Hz)，仅 --denoise 时生效"),
+    lowpass: float = typer.Option(3000, help="低通滤波器频率 (Hz)，仅 --denoise 时生效"),
+    normalize: bool = typer.Option(False, "--normalize/--no-normalize", help="启用音量标准化（loudnorm 统一响度）"),
+    split_silence: bool = typer.Option(False, "--split-silence/--no-split-silence", help="启用静音分割（取最长人声片段）"),
+    beam_size: int = typer.Option(5, help="Whisper 束搜索宽度（1-10，越大越准但越慢）"),
+    temperature: float = typer.Option(0.0, help="Whisper 解码温度（0=最确定稳定）"),
+    vad_filter: bool = typer.Option(False, "--vad-filter/--no-vad-filter", help="启用 VAD 过滤（自动跳过静音段落，需 faster-whisper 后端）"),
+    temp_format: str = typer.Option("mp3", "--temp-format", help="临时音频格式：mp3（默认，省磁盘）/ wav（不压缩更快）"),
+    compute_type: str = typer.Option("float16", "--compute-type", help="Whisper 模型计算类型：float16（默认，半精度快）/ float32（全精度）/ int8（量化更快，需 faster-whisper）"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
 ):
     """视频自动加字幕：提取音频 → 语音识别 → 生成 SRT 字幕 → 嵌入字幕（支持硬字幕/软字幕）。"""
@@ -557,6 +567,17 @@ def auto_subtitle(
                 output_dir=output,
                 target_language=target_lang,
                 subtitle_mode=subtitle_mode,
+                # V2.0 新增参数
+                denoise=denoise,
+                highpass=highpass,
+                lowpass=lowpass,
+                normalize=normalize,
+                split_silence=split_silence,
+                beam_size=beam_size,
+                temperature=temperature,
+                vad_filter=vad_filter,
+                temp_audio_format=temp_format,
+                compute_type=compute_type,
             )
             logger.info(f"自动字幕流水线启动：后端={backend}, 语言={language or '自动'}")
             result = pipeline.run()

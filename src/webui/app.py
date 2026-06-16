@@ -181,6 +181,24 @@ def build_auto_subtitle_tab():
             )
             keep_temp = gr.Checkbox(label="保留临时文件", value=False)
 
+            with gr.Accordion("音频预处理", open=False):
+                enable_denoise = gr.Checkbox(label="启用降噪滤镜", value=False)
+                highpass_freq = gr.Number(label="高通频率 (Hz)", value=200, minimum=20, maximum=1000)
+                lowpass_freq = gr.Number(label="低通频率 (Hz)", value=3000, minimum=500, maximum=8000)
+                enable_normalize = gr.Checkbox(label="启用音量标准化 (loudnorm)", value=False)
+                enable_split_silence = gr.Checkbox(label="启用静音分割（取最长人声片段）", value=False)
+
+            with gr.Accordion("Whisper 解码参数", open=False):
+                beam_size = gr.Slider(label="束搜索宽度", minimum=1, maximum=10, step=1, value=5)
+                temperature = gr.Slider(label="解码温度", minimum=0.0, maximum=1.0, step=0.1, value=0.0)
+                enable_vad_filter = gr.Checkbox(label="启用 VAD 过滤（减少幻觉）", value=False)
+                compute_type = gr.Dropdown(
+                    label="计算类型",
+                    choices=["float16", "float32", "int8"],
+                    value="float16",
+                    info="float16（半精度/默认，速度快），int8（量化，需 faster-whisper）",
+                )
+
             with gr.Accordion("翻译设置（可选）", open=False):
                 target_lang = gr.Dropdown(
                     label="翻译目标语言",
@@ -206,7 +224,11 @@ def build_auto_subtitle_tab():
             srt_output = gr.File(label="下载字幕", visible=False)
 
     def process(video, backend_val, lang, model_name, dev,
-                fname, fsize, fcolor, sub_mode, nv_preset, keep, target_lang_val, progress=gr.Progress()):
+                fname, fsize, fcolor, sub_mode, nv_preset, keep,
+                enable_denoise_val, highpass_freq_val, lowpass_freq_val,
+                enable_normalize_val, enable_split_silence_val,
+                beam_size_val, temperature_val, enable_vad_filter_val, compute_type_val,
+                target_lang_val, progress=gr.Progress()):
         log_lines = []
 
         def add_log(msg):
@@ -257,6 +279,15 @@ def build_auto_subtitle_tab():
                     output_dir=WEBUI_OUTPUT_DIR,
                     target_language=target_lang_val or None,
                     subtitle_mode=sub_mode,
+                    denoise=enable_denoise_val,
+                    highpass=int(highpass_freq_val) if highpass_freq_val else 200,
+                    lowpass=int(lowpass_freq_val) if lowpass_freq_val else 3000,
+                    normalize=enable_normalize_val,
+                    split_silence=enable_split_silence_val,
+                    beam_size=int(beam_size_val) if beam_size_val else 5,
+                    temperature=float(temperature_val) if temperature_val else 0.0,
+                    vad_filter=enable_vad_filter_val,
+                    compute_type=compute_type_val,
                 )
                 return pipeline.run(stage_callback=stage_cb)
 
@@ -280,7 +311,11 @@ def build_auto_subtitle_tab():
     btn.click(
         fn=process,
         inputs=[video_file, backend, language, model, device,
-                font_name, font_size, font_color, subtitle_mode, nvenc_preset, keep_temp, target_lang],
+                font_name, font_size, font_color, subtitle_mode, nvenc_preset, keep_temp,
+                enable_denoise, highpass_freq, lowpass_freq,
+                enable_normalize, enable_split_silence,
+                beam_size, temperature, enable_vad_filter, compute_type,
+                target_lang],
         outputs=[log, video_output, srt_output],
     )
 

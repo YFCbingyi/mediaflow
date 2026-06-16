@@ -184,7 +184,7 @@ class AudioConverter:
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=3600,  # 1 小时超时
             )
 

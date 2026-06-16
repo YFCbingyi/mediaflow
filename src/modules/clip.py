@@ -38,7 +38,7 @@ def get_duration(video_path: str) -> float:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=30,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
     except subprocess.TimeoutExpired as e:
         raise FFmpegError("获取视频时长超时", original_error=e)
@@ -191,7 +191,7 @@ def run(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=3600,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
     except subprocess.TimeoutExpired as e:
         return {

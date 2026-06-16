@@ -27,10 +27,21 @@ class AutoSubtitlePipeline:
         output_dir: 输出目录，None 时使用视频所在目录
         target_language: 目标语言名称，如"英语""日语""韩语"，None 时不翻译只原样嵌入
         subtitle_mode: 字幕模式，"hard" 硬字幕（嵌入画面）或 "soft" 软字幕（独立轨道）
+        denoise: 是否启用降噪滤镜（默认 False）
+        highpass: 高通滤波器频率 Hz（默认 200）
+        lowpass: 低通滤波器频率 Hz（默认 3000）
+        normalize: 是否启用音量标准化（默认 False）
+        split_silence: 是否启用静音分割（默认 False）
+        beam_size: Whisper 束搜索宽度（默认 5）
+        temperature: Whisper 解码温度（默认 0.0）
+        vad_filter: 是否启用 VAD 过滤（默认 False）
+        temp_audio_format: 临时音频格式，"mp3"（默认，省磁盘）或 "wav"
+        compute_type: Whisper 模型计算类型（默认 "float16"），仅 whisper-python 后端生效
     """
 
     STAGES_BASE = [
         ("extract", "正在提取音频"),
+        ("preprocess", "正在预处理音频"),
         ("asr", "正在语音识别"),
         ("srt", "正在生成字幕"),
     ]
@@ -47,6 +58,20 @@ class AutoSubtitlePipeline:
         output_dir: Optional[str] = None,
         target_language: Optional[str] = None,
         subtitle_mode: str = "hard",
+        # V2.0: 音频预处理参数
+        denoise: bool = False,
+        highpass: int = 200,
+        lowpass: int = 3000,
+        normalize: bool = False,
+        split_silence: bool = False,
+        # V2.0: Whisper 解码参数
+        beam_size: int = 5,
+        temperature: float = 0.0,
+        vad_filter: bool = False,
+        # V2.0: 临时音频格式（节省磁盘）
+        temp_audio_format: str = "mp3",
+        # V2.0: 计算类型
+        compute_type: str = "float16",
     ):
         # 校验视频文件
         validate_file_exists(video_path)
@@ -91,6 +116,21 @@ class AutoSubtitlePipeline:
         self.subtitle_mode = subtitle_mode
         self.nvenc_preset = self.subtitle_style.get("nvenc_preset", "p4")
 
+        # V2.0: 音频预处理参数
+        self.denoise = denoise
+        self.highpass = highpass
+        self.lowpass = lowpass
+        self.normalize = normalize
+        self.split_silence = split_silence
+        # V2.0: Whisper 解码参数
+        self.beam_size = beam_size
+        self.temperature = temperature
+        self.vad_filter = vad_filter
+
+        # V2.0: 临时音频格式 & 计算类型
+        self.temp_audio_format = temp_audio_format
+        self.compute_type = compute_type
+
         # 解析视频文件名
         video_path_obj = Path(video_path)
         self.video_stem = video_path_obj.stem
@@ -116,9 +156,15 @@ class AutoSubtitlePipeline:
         return stages
 
     @property
-    def _temp_wav_path(self) -> str:
-        """临时 WAV 音频文件路径。"""
-        return os.path.join(self._out_dir, f"{self.video_stem}_temp.wav")
+    def _temp_audio_path(self) -> str:
+        """临时音频文件路径（MP3 格式，省磁盘）。"""
+        ext = self.temp_audio_format
+        return os.path.join(self._out_dir, f"{self.video_stem}_temp.{ext}")
+
+    @property
+    def _preprocessed_audio_path(self) -> str:
+        """预处理后的临时音频文件路径。"""
+        return os.path.join(self._out_dir, f"{self.video_stem}_preprocessed.wav")
 
     @property
     def _output_srt_path(self) -> str:
@@ -131,14 +177,14 @@ class AutoSubtitlePipeline:
         return os.path.join(self._out_dir, f"{self.video_stem}_subtitled.mp4")
 
     def _cleanup_temp(self):
-        """清理临时 WAV 文件。"""
+        """清理临时音频文件。"""
         if not self.keep_temp:
-            wav_path = self._temp_wav_path
-            if os.path.exists(wav_path):
-                try:
-                    os.remove(wav_path)
-                except OSError:
-                    pass
+            for wav_path in [self._temp_audio_path, self._preprocessed_audio_path]:
+                if os.path.exists(wav_path):
+                    try:
+                        os.remove(wav_path)
+                    except OSError:
+                        pass
 
     def run(
         self,
@@ -166,14 +212,15 @@ class AutoSubtitlePipeline:
             # ================================================================
             stage_callback("extract", 0, "开始提取音频...")
 
-            temp_wav = self._temp_wav_path
-            if os.path.exists(temp_wav):
-                os.remove(temp_wav)
+            temp_audio = self._temp_audio_path
+            if os.path.exists(temp_audio):
+                os.remove(temp_audio)
 
             extract_result = extract_audio(
                 video_path=self.video_path,
-                audio_format="wav",
-                output_path=temp_wav,
+                audio_format=self.temp_audio_format,
+                bitrate="128k",
+                output_path=temp_audio,
             )
 
             if not extract_result["success"]:
@@ -182,24 +229,59 @@ class AutoSubtitlePipeline:
             stage_callback("extract", 100, "音频提取完成")
 
             # ================================================================
-            # Stage 2: ASR 识别
+            # Stage 2: 音频预处理（V2.0）
+            # ================================================================
+            audio_for_asr = temp_audio
+            need_preprocess = any([
+                self.denoise, self.normalize, self.split_silence,
+            ])
+
+            if need_preprocess:
+                stage_callback("preprocess", 0, "开始预处理音频...")
+                from src.modules.audio_preprocess import preprocess_audio
+
+                preprocessed_path = self._preprocessed_audio_path
+                preprocess_audio(
+                    input_path=temp_audio,
+                    output_path=preprocessed_path,
+                    denoise=self.denoise,
+                    highpass=self.highpass,
+                    lowpass=self.lowpass,
+                    normalize=self.normalize,
+                    split_silence=self.split_silence,
+                )
+                audio_for_asr = preprocessed_path
+                stage_callback("preprocess", 100, "音频预处理完成")
+            else:
+                stage_callback("preprocess", 100, "无需预处理，跳过")
+
+            # ================================================================
+            # Stage 3: ASR 识别
             # ================================================================
             stage_callback("asr", 0, "开始语音识别...")
 
             def _asr_callback(progress: int, message: str) -> None:
                 stage_callback("asr", progress, message)
 
+            # V2.0: 传递 Whisper 解码参数到 ASR kwargs
+            asr_kwargs = dict(self.asr_kwargs)
+            if self.asr_backend == "whisper-python":
+                asr_kwargs.setdefault("beam_size", self.beam_size)
+                asr_kwargs.setdefault("temperature", self.temperature)
+                asr_kwargs.setdefault("vad_filter", self.vad_filter)
+                asr_kwargs.setdefault("compute_type", self.compute_type)
+
             manager = ASRManager(
-                temp_wav,
+                audio_for_asr,
                 backend=self.asr_backend,
-                **self.asr_kwargs,
+                **asr_kwargs,
             )
             asr_data = manager.run(callback=_asr_callback)
 
             stage_callback("asr", 100, "语音识别完成")
 
             # ================================================================
-            # Stage 3: 生成 SRT 字幕
+            # Stage 4: 生成 SRT 字幕
             # ================================================================
             stage_callback("srt", 0, "正在生成字幕文件...")
 
@@ -209,7 +291,7 @@ class AutoSubtitlePipeline:
             stage_callback("srt", 100, "字幕文件生成完成")
 
             # ================================================================
-            # Stage 4 (可选): 翻译字幕
+            # Stage 5 (可选): 翻译字幕
             # ================================================================
             if self.target_language:
                 stage_callback("translate", 0, f"开始翻译为{self.target_language}...")
@@ -222,7 +304,7 @@ class AutoSubtitlePipeline:
                 stage_callback("translate", 100, f"翻译为{self.target_language}完成")
 
             # ================================================================
-            # Stage 5 (原 Stage 4): 嵌入字幕
+            # Stage 6: 嵌入字幕
             # ================================================================
             stage_callback("embed", 0, "开始嵌入字幕...")
 

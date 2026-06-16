@@ -147,7 +147,7 @@ def get_ffmpeg_version() -> str:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=10,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         if result.returncode == 0:
             return result.stdout.split("\n")[0].strip()

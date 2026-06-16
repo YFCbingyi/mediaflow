@@ -89,7 +89,7 @@ def _check_libx265_support(ffmpeg_path: str) -> bool:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=15,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         _libx265_available = "libx265" in result.stdout
     except (subprocess.TimeoutExpired, OSError):
@@ -253,7 +253,7 @@ def run(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=3600,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
 
         if proc.returncode != 0:

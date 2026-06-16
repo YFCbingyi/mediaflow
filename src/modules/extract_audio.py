@@ -60,7 +60,8 @@ def _detect_audio_codec(video_path: str) -> str | None:
     ]
     try:
         result = subprocess.run(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, text=True,
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+            text=True, encoding="utf-8", errors="replace",
         )
         if result.returncode != 0:
             raise FFmpegError(
@@ -171,7 +172,8 @@ def run(
     # ================================================================
     try:
         result = subprocess.run(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3600, text=True,
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3600,
+            text=True, encoding="utf-8", errors="replace",
         )
         if result.returncode != 0:
             error_msg = result.stderr.strip()
@@ -225,3 +227,64 @@ def run_batch(file_list: List[str], **kwargs) -> List[dict]:
         result = run(video_path, **kwargs)
         results.append(result)
     return results
+
+
+def extract_audio_for_whisper(video_path: str, output_path: str | None = None) -> str:
+    """从视频中提取符合 Whisper 输入的音频（16kHz 单声道 WAV）。
+
+    直接使用 FFmpeg 以 -ac 1 -ar 16000 参数提取，不依赖 pydub。
+
+    Args:
+        video_path: 视频文件路径
+        output_path: 输出路径（可选），不指定时自动在视频文件同级 output/ 目录
+                     生成 "{视频文件名}_whisper.wav"
+
+    Returns:
+        输出文件的完整路径
+
+    Raises:
+        RuntimeError: 执行失败时抛出，包含中文错误信息
+    """
+    # 1. 校验输入文件
+    try:
+        validate_file_exists(video_path)
+    except FileNotFoundError as e:
+        raise RuntimeError(f"输入视频文件不存在：{video_path}") from e
+
+    # 2. 准备输出路径
+    if output_path is None:
+        out_dir = ensure_output_dir(video_path)
+        basename = os.path.splitext(os.path.basename(video_path))[0]
+        output_path = os.path.join(out_dir, f"{basename}_whisper.wav")
+    else:
+        out_dir = os.path.dirname(os.path.abspath(output_path))
+        os.makedirs(out_dir, exist_ok=True)
+
+    # 3. 构建 FFmpeg 命令
+    ffmpeg_path = get_ffmpeg_path()
+    cmd = [
+        ffmpeg_path,
+        "-i", video_path,
+        "-vn",
+        "-ac", "1",
+        "-ar", "16000",
+        "-c:a", "pcm_s16le",
+        "-y",
+        output_path,
+    ]
+
+    # 4. 执行 FFmpeg
+    try:
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3600,
+            text=True, encoding="utf-8", errors="replace",
+        )
+        if result.returncode != 0:
+            error_msg = result.stderr.strip()
+            raise RuntimeError(f"Whisper 音频提取失败：{error_msg}")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Whisper 音频提取超时")
+    except OSError as e:
+        raise RuntimeError(f"FFmpeg 执行失败：{e}")
+
+    return output_path
