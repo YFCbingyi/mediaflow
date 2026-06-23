@@ -25,6 +25,289 @@ from src.modules.lyric import run as lyric_run
 logger = logging.getLogger("mediaflow")
 
 # ============================================================
+# i18n 国际化支持
+# ============================================================
+
+I18N = {
+    "zh": {
+        # 全局
+        "app_title": "流媒工坊 MediaFlow",
+        "language_label": "界面语言",
+        "ffmpeg_ready": "✅ FFmpeg 已就绪",
+        "ffmpeg_not_found": "❌ FFmpeg 未安装",
+        # 标签页
+        "tab_auto_subtitle": "自动字幕",
+        "tab_asr": "语音识别",
+        "tab_subtitle": "视频字幕",
+        "tab_clip": "视频截取",
+        "tab_extract": "音频提取",
+        "tab_video_convert": "视频转换",
+        "tab_audio_convert": "音频转换",
+        "tab_merge": "音视频合成",
+        "tab_lyric": "歌词嵌入",
+        # 自动字幕标签页
+        "upload_video": "上传视频文件",
+        "backend": "识别后端",
+        "language": "语言（可选）",
+        "language_placeholder": "留空自动检测，如 zh/en/ja",
+        "model": "模型",
+        "model_info": "tiny/base/small/medium/large",
+        "device": "设备",
+        "device_info": "auto/cpu/cuda",
+        "font": "字体",
+        "font_size": "字号",
+        "font_color": "字体颜色",
+        "subtitle_mode": "字幕模式",
+        "subtitle_hard": "硬字幕（CPU编码）",
+        "subtitle_hard_cuda": "硬字幕（GPU加速）",
+        "subtitle_soft": "软字幕（独立轨道）",
+        "nvenc_preset": "NVENC 预设",
+        "nvenc_p1": "p1（最快）",
+        "nvenc_p2": "p2",
+        "nvenc_p3": "p3",
+        "nvenc_p4": "p4（推荐）",
+        "nvenc_p5": "p5",
+        "nvenc_p6": "p6",
+        "nvenc_p7": "p7（最佳质量）",
+        "keep_temp": "保留临时文件",
+        # 音频预处理折叠面板
+        "audio_preprocess": "音频预处理",
+        "enable_denoise": "启用降噪滤镜",
+        "highpass": "高通频率 (Hz)",
+        "lowpass": "低通频率 (Hz)",
+        "enable_normalize": "启用音量标准化",
+        "enable_split_silence": "启用静音分割",
+        # Whisper 解码参数折叠面板
+        "whisper_decode": "Whisper 解码参数",
+        "beam_size": "束搜索宽度",
+        "temperature": "解码温度",
+        "vad_filter": "启用 VAD 过滤（减少幻觉）",
+        "compute_type": "计算类型",
+        "compute_type_info": "float16（默认，速度快），int8（量化，需 faster-whisper）",
+        "temp_format": "临时音频格式",
+        "temp_format_info": "mp3（默认，省磁盘）/ wav",
+        # 翻译设置折叠面板
+        "translate_settings": "翻译设置（可选）",
+        "target_language": "翻译目标语言",
+        "start_button": "开始自动字幕",
+        # 通用
+        "log": "处理日志",
+        "download_video": "下载视频",
+        "download_subtitle": "下载字幕",
+        "process_log": "处理日志",
+        "start": "开始",
+        "upload_audio": "上传音频文件",
+        "output_format": "输出格式",
+        # 音频格式选项
+        "audio_format": "输出音频格式",
+        "bitrate": "比特率（可选）",
+        "bitrate_placeholder": "如 192k，留空使用默认值",
+        # 视频转换
+        "target_format": "目标格式",
+        "preset": "预设模板",
+        "preset_none": "无",
+        "preset_short": "短视频（1080x1920, 2Mbps）",
+        "preset_hd": "高清（1920x1080, 4Mbps）",
+        "preset_economy": "省流量（854x480, 1Mbps）",
+        "resolution": "分辨率（可选）",
+        "resolution_placeholder": "如 1920x1080",
+        "video_bitrate": "视频码率（可选）",
+        "video_bitrate_placeholder": "如 4M",
+        # 音频转换
+        "sample_rate": "采样率",
+        "channels": "声道",
+        "channels_stereo": "立体声",
+        "channels_mono": "单声道",
+        # 视频截取
+        "start_time": "开始时间（秒）",
+        "end_time": "结束时间（秒）",
+        "lossless_cut": "无损剪辑",
+        # 音视频合成
+        "upload_audio_mandatory": "上传音频文件（必选）",
+        "upload_video_optional": "上传视频文件（可选）",
+        "audio_offset": "音轨偏移（秒）",
+        "mute_original": "静音原视频音轨",
+        # 歌词嵌入
+        "upload_lrc": "上传 LRC 歌词文件",
+        "lyric_mode": "嵌入模式",
+        "lyric_metadata": "元数据标签",
+        "lyric_cover": "封面图片",
+        "lyric_offset": "歌词偏移（秒，±5）",
+        # 嵌入字幕
+        "upload_subtitle": "上传字幕文件",
+        # 自动字幕按钮
+        "btn_asr_start": "开始识别",
+        "btn_subtitle_start": "开始嵌入",
+        "btn_clip_start": "开始截取",
+        "btn_extract_start": "开始提取",
+        "btn_convert_start": "开始转换",
+        "btn_merge_start": "开始合成",
+        "btn_lyric_start": "开始嵌入",
+        # 时间
+        "download_audio": "下载音频",
+        "download_file": "下载文件",
+    },
+    "en": {
+        # Global
+        "app_title": "MediaFlow Studio",
+        "language_label": "UI Language",
+        "ffmpeg_ready": "✅ FFmpeg Ready",
+        "ffmpeg_not_found": "❌ FFmpeg Not Found",
+        # Tabs
+        "tab_auto_subtitle": "Auto Subtitle",
+        "tab_asr": "Speech Recognition",
+        "tab_subtitle": "Video Subtitle",
+        "tab_clip": "Video Clip",
+        "tab_extract": "Audio Extract",
+        "tab_video_convert": "Video Convert",
+        "tab_audio_convert": "Audio Convert",
+        "tab_merge": "Audio/Video Merge",
+        "tab_lyric": "Lyric Embed",
+        # Auto Subtitle Tab
+        "upload_video": "Upload Video",
+        "backend": "ASR Backend",
+        "language": "Language",
+        "language_placeholder": "Leave empty to auto-detect, e.g. zh/en/ja",
+        "model": "Model",
+        "model_info": "tiny/base/small/medium/large",
+        "device": "Device",
+        "device_info": "auto/cpu/cuda",
+        "font": "Font",
+        "font_size": "Font Size",
+        "font_color": "Font Color",
+        "subtitle_mode": "Subtitle Mode",
+        "subtitle_hard": "Hard (CPU)",
+        "subtitle_hard_cuda": "Hard (GPU)",
+        "subtitle_soft": "Soft (Track)",
+        "nvenc_preset": "NVENC Preset",
+        "nvenc_p1": "p1 (Fastest)",
+        "nvenc_p2": "p2",
+        "nvenc_p3": "p3",
+        "nvenc_p4": "p4 (Recommended)",
+        "nvenc_p5": "p5",
+        "nvenc_p6": "p6",
+        "nvenc_p7": "p7 (Best Quality)",
+        "keep_temp": "Keep Temp Files",
+        # Audio Preprocess
+        "audio_preprocess": "Audio Preprocessing",
+        "enable_denoise": "Enable Denoise Filter",
+        "highpass": "Highpass (Hz)",
+        "lowpass": "Lowpass (Hz)",
+        "enable_normalize": "Enable Normalization (loudnorm)",
+        "enable_split_silence": "Enable Silence Split",
+        # Whisper Decode Params
+        "whisper_decode": "Whisper Decode Params",
+        "beam_size": "Beam Size",
+        "temperature": "Temperature",
+        "vad_filter": "Enable VAD Filter",
+        "compute_type": "Compute Type",
+        "compute_type_info": "float16 (default, fast), int8 (quantized, needs faster-whisper)",
+        "temp_format": "Temp Audio Format",
+        "temp_format_info": "mp3 (default, space-saving) / wav",
+        # Translation Settings
+        "translate_settings": "Translation Settings",
+        "target_language": "Target Language",
+        "start_button": "Start Auto Subtitle",
+        # Common
+        "log": "Log",
+        "download_video": "Download Video",
+        "download_subtitle": "Download Subtitle",
+        "process_log": "Process Log",
+        "start": "Start",
+        "upload_audio": "Upload Audio",
+        "output_format": "Output Format",
+        # Audio format
+        "audio_format": "Audio Format",
+        "bitrate": "Bitrate",
+        "bitrate_placeholder": "e.g. 192k, leave empty for default",
+        # Video Convert
+        "target_format": "Target Format",
+        "preset": "Preset",
+        "preset_none": "None",
+        "preset_short": "Short Video (1080x1920, 2Mbps)",
+        "preset_hd": "HD (1920x1080, 4Mbps)",
+        "preset_economy": "Economy (854x480, 1Mbps)",
+        "resolution": "Resolution",
+        "resolution_placeholder": "e.g. 1920x1080",
+        "video_bitrate": "Video Bitrate",
+        "video_bitrate_placeholder": "e.g. 4M",
+        # Audio Convert
+        "sample_rate": "Sample Rate",
+        "channels": "Channels",
+        "channels_stereo": "Stereo",
+        "channels_mono": "Mono",
+        # Video Clip
+        "start_time": "Start Time (s)",
+        "end_time": "End Time (s)",
+        "lossless_cut": "Lossless Cut",
+        # Merge
+        "upload_audio_mandatory": "Upload Audio (Required)",
+        "upload_video_optional": "Upload Video (Optional)",
+        "audio_offset": "Audio Offset (s)",
+        "mute_original": "Mute Original Audio",
+        # Lyric
+        "upload_lrc": "Upload LRC File",
+        "lyric_mode": "Embed Mode",
+        "lyric_metadata": "Metadata Tag",
+        "lyric_cover": "Cover Image",
+        "lyric_offset": "Offset (s, \u00b15)",
+        # Subtitle
+        "upload_subtitle": "Upload Subtitle File",
+        # Buttons
+        "btn_asr_start": "Start Recognition",
+        "btn_subtitle_start": "Start Embedding",
+        "btn_clip_start": "Start Clip",
+        "btn_extract_start": "Start Extract",
+        "btn_convert_start": "Start Convert",
+        "btn_merge_start": "Start Merge",
+        "btn_lyric_start": "Start Embed",
+        # Downloads
+        "download_audio": "Download Audio",
+        "download_file": "Download File",
+    },
+}
+
+
+def _(key, lang="zh"):
+    """获取指定语言的翻译文本。"""
+    return I18N.get(lang, I18N["zh"]).get(key, key)
+
+
+# ============================================================
+# 实时国际化切换支持
+# ============================================================
+
+# 用于存储所有可翻译的 Gradio 组件
+_TRANSLATABLE = []  # list of (component, {attr: key, ...})
+
+
+def add_t(component, **attrs):
+    """注册一个可翻译的组件。
+
+    attrs 格式: {attr_name: i18n_key, ...}
+    支持的 attr_name: label, info, placeholder
+    对于 choices 用 'choices' 键，值为 [(label_key, value), ...]
+    """
+    _TRANSLATABLE.append((component, attrs))
+
+
+def _t_update(lang):
+    """为所有注册组件生成 gr.update 列表。"""
+    from copy import deepcopy
+    updates = []
+    for component, attrs in _TRANSLATABLE:
+        kwargs = {}
+        for attr, key_or_pairs in attrs.items():
+            if attr == "choices":
+                # key_or_pairs 是 [(i18n_key, value), ...]
+                kwargs["choices"] = [(_(key, lang), val) for key, val in key_or_pairs]
+            else:
+                kwargs[attr] = _(key_or_pairs, lang)
+        updates.append(gr.update(**kwargs))
+    return updates
+
+
+# ============================================================
 # 自定义 CSS
 # ============================================================
 
@@ -71,13 +354,13 @@ def _output_path_with_ext(original_path: str, suffix: str, ext: str) -> str:
 # FFmpeg 状态检测
 # ============================================================
 
-def _check_ffmpeg() -> str:
+def _check_ffmpeg(lang="zh") -> str:
     """检测 FFmpeg 是否可用，返回状态栏 HTML。"""
     try:
         get_ffmpeg_path()
-        return '<div class="status-bar" style="background: #d4edda; color: #155724">✅ FFmpeg 已就绪</div>'
+        return f'<div class="status-bar" style="background: #d4edda; color: #155724">{_("ffmpeg_ready", lang)}</div>'
     except FFmpegError:
-        return '<div class="status-bar" style="background: #f8d7da; color: #721c24">❌ FFmpeg 未安装</div>'
+        return f'<div class="status-bar" style="background: #f8d7da; color: #721c24">{_("ffmpeg_not_found", lang)}</div>'
 
 
 # ============================================================
@@ -134,82 +417,117 @@ def _poll_logs(q, t, log_lines, poll_interval=0.3):
 # 标签页构建函数
 # ============================================================
 
-def build_auto_subtitle_tab():
+def build_auto_subtitle_tab(lang="zh"):
     """自动字幕标签页：上传视频 → 提取音频 → ASR 识别 → 生成 SRT → 嵌入字幕。"""
     with gr.Row():
         with gr.Column(scale=1):
             video_file = gr.File(
-                label="上传视频文件",
+                label=_("upload_video", lang),
                 file_types=[".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm"],
             )
+            add_t(video_file, label="upload_video")
             backend = gr.Dropdown(
-                label="识别后端",
+                label=_("backend", lang),
                 choices=["bcut", "jianying", "whisper-python", "whisper-cpp"],
                 value="whisper-python",
             )
+            add_t(backend, label="backend")
             language = gr.Textbox(
-                label="语言（可选）",
-                placeholder="留空自动检测，如 zh/en/ja",
+                label=_("language", lang),
+                placeholder=_("language_placeholder", lang),
             )
+            add_t(language, label="language", placeholder="language_placeholder")
             model = gr.Dropdown(
-                label="模型（whisper 使用）",
+                label=_("model", lang),
                 choices=["tiny", "base", "small", "medium", "large"],
                 value="medium",
             )
+            add_t(model, label="model")
             device = gr.Dropdown(
-                label="设备（whisper-python 使用）",
+                label=_("device", lang),
                 choices=["auto", "cpu", "cuda"],
                 value="auto",
             )
-            font_name = gr.Textbox(label="字体", value="Microsoft YaHei")
-            font_size = gr.Number(label="字号", value=24, minimum=1, maximum=200)
-            font_color = gr.Textbox(label="字体颜色", value="white")
+            add_t(device, label="device")
+            font_name = gr.Textbox(label=_("font", lang), value="Microsoft YaHei")
+            add_t(font_name, label="font")
+            font_size = gr.Number(label=_("font_size", lang), value=24, minimum=1, maximum=200)
+            add_t(font_size, label="font_size")
+            font_color = gr.Textbox(label=_("font_color", lang), value="white")
+            add_t(font_color, label="font_color")
             subtitle_mode = gr.Radio(
-                label="字幕模式",
-                choices=[("硬字幕（CPU编码）", "hard"),
-                         ("硬字幕（GPU加速）", "hard-cuda"),
-                         ("软字幕（独立轨道）", "soft")],
+                label=_("subtitle_mode", lang),
+                choices=[(_("subtitle_hard", lang), "hard"),
+                         (_("subtitle_hard_cuda", lang), "hard-cuda"),
+                         (_("subtitle_soft", lang), "soft")],
                 value="hard",
             )
+            add_t(subtitle_mode, label="subtitle_mode", choices=[
+                ("subtitle_hard", "hard"), ("subtitle_hard_cuda", "hard-cuda"), ("subtitle_soft", "soft")
+            ])
             nvenc_preset = gr.Dropdown(
-                label="NVENC 预设（仅 GPU 模式）",
-                choices=[("p1（最快）", "p1"), ("p2", "p2"), ("p3", "p3"),
-                         ("p4（推荐）", "p4"), ("p5", "p5"), ("p6", "p6"),
-                         ("p7（最佳质量）", "p7")],
+                label=_("nvenc_preset", lang),
+                choices=[(_("nvenc_p1", lang), "p1"), (_("nvenc_p2", lang), "p2"), (_("nvenc_p3", lang), "p3"),
+                         (_("nvenc_p4", lang), "p4"), (_("nvenc_p5", lang), "p5"), (_("nvenc_p6", lang), "p6"),
+                         (_("nvenc_p7", lang), "p7")],
                 value="p4",
                 visible=False,
             )
-            keep_temp = gr.Checkbox(label="保留临时文件", value=False)
+            add_t(nvenc_preset, label="nvenc_preset", choices=[
+                ("nvenc_p1", "p1"), ("nvenc_p2", "p2"), ("nvenc_p3", "p3"),
+                ("nvenc_p4", "p4"), ("nvenc_p5", "p5"), ("nvenc_p6", "p6"),
+                ("nvenc_p7", "p7"),
+            ])
+            keep_temp = gr.Checkbox(label=_("keep_temp", lang), value=False)
+            add_t(keep_temp, label="keep_temp")
 
-            with gr.Accordion("音频预处理", open=False):
-                enable_denoise = gr.Checkbox(label="启用降噪滤镜", value=False)
-                highpass_freq = gr.Number(label="高通频率 (Hz)", value=200, minimum=20, maximum=1000)
-                lowpass_freq = gr.Number(label="低通频率 (Hz)", value=3000, minimum=500, maximum=8000)
-                enable_normalize = gr.Checkbox(label="启用音量标准化 (loudnorm)", value=False)
-                enable_split_silence = gr.Checkbox(label="启用静音分割（取最长人声片段）", value=False)
+            with gr.Accordion(_("audio_preprocess", lang), open=False) as ap_accordion:
+                add_t(ap_accordion, label="audio_preprocess")
+                enable_denoise = gr.Checkbox(label=_("enable_denoise", lang), value=False)
+                add_t(enable_denoise, label="enable_denoise")
+                highpass_freq = gr.Number(label=_("highpass", lang), value=200, minimum=20, maximum=1000)
+                add_t(highpass_freq, label="highpass")
+                lowpass_freq = gr.Number(label=_("lowpass", lang), value=3000, minimum=500, maximum=8000)
+                add_t(lowpass_freq, label="lowpass")
+                enable_normalize = gr.Checkbox(label=_("enable_normalize", lang), value=False)
+                add_t(enable_normalize, label="enable_normalize")
+                enable_split_silence = gr.Checkbox(label=_("enable_split_silence", lang), value=False)
+                add_t(enable_split_silence, label="enable_split_silence")
 
-            with gr.Accordion("Whisper 解码参数", open=False):
-                beam_size = gr.Slider(label="束搜索宽度", minimum=1, maximum=10, step=1, value=5)
-                temperature = gr.Slider(label="解码温度", minimum=0.0, maximum=1.0, step=0.1, value=0.0)
-                enable_vad_filter = gr.Checkbox(label="启用 VAD 过滤（减少幻觉）", value=False)
+            with gr.Accordion(_("whisper_decode", lang), open=False) as wd_accordion:
+                add_t(wd_accordion, label="whisper_decode")
+                beam_size = gr.Slider(label=_("beam_size", lang), minimum=1, maximum=10, step=1, value=5)
+                add_t(beam_size, label="beam_size")
+                temperature = gr.Slider(label=_("temperature", lang), minimum=0.0, maximum=1.0, step=0.1, value=0.0)
+                add_t(temperature, label="temperature")
+                enable_vad_filter = gr.Checkbox(label=_("vad_filter", lang), value=False)
+                add_t(enable_vad_filter, label="vad_filter")
                 compute_type = gr.Dropdown(
-                    label="计算类型",
+                    label=_("compute_type", lang),
                     choices=["float16", "float32", "int8"],
                     value="float16",
-                    info="float16（半精度/默认，速度快），int8（量化，需 faster-whisper）",
+                    info=_("compute_type_info", lang),
                 )
+                add_t(compute_type, label="compute_type", info="compute_type_info")
+                temp_format = gr.Dropdown(
+                    label=_("temp_format", lang),
+                    choices=["mp3", "wav"],
+                    value="mp3",
+                    info=_("temp_format_info", lang),
+                )
+                add_t(temp_format, label="temp_format", info="temp_format_info")
 
-            with gr.Accordion("翻译设置（可选）", open=False):
+            with gr.Accordion(_("translate_settings", lang), open=False) as ts_accordion:
+                add_t(ts_accordion, label="translate_settings")
                 target_lang = gr.Dropdown(
-                    label="翻译目标语言",
+                    label=_("target_language", lang),
                     choices=["英语", "日语", "韩语", "法语", "德语", "西班牙语",
                              "俄语", "葡萄牙语", "意大利语", "阿拉伯语",
                              "泰语", "越南语", "印尼语", "繁体中文", "简体中文", "粤语"],
                     value=None,
                     allow_custom_value=True,
                 )
-
-            btn = gr.Button("开始自动字幕", variant="primary")
+                add_t(target_lang, label="target_language")
 
             # 动态显示/隐藏 NVENC 预设
             subtitle_mode.change(
@@ -219,15 +537,19 @@ def build_auto_subtitle_tab():
             )
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            video_output = gr.File(label="下载视频", visible=False)
-            srt_output = gr.File(label="下载字幕", visible=False)
+            btn = gr.Button(_("start_button", lang), variant="primary")
+            add_t(btn, value="start_button")
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            video_output = gr.File(label=_("download_video", lang), visible=False)
+            srt_output = gr.File(label=_("download_subtitle", lang), visible=False)
 
     def process(video, backend_val, lang, model_name, dev,
                 fname, fsize, fcolor, sub_mode, nv_preset, keep,
                 enable_denoise_val, highpass_freq_val, lowpass_freq_val,
                 enable_normalize_val, enable_split_silence_val,
                 beam_size_val, temperature_val, enable_vad_filter_val, compute_type_val,
+                temp_format_val,
                 target_lang_val, progress=gr.Progress()):
         log_lines = []
 
@@ -287,6 +609,7 @@ def build_auto_subtitle_tab():
                     beam_size=int(beam_size_val) if beam_size_val else 5,
                     temperature=float(temperature_val) if temperature_val else 0.0,
                     vad_filter=enable_vad_filter_val,
+                    temp_audio_format=temp_format_val,
                     compute_type=compute_type_val,
                 )
                 return pipeline.run(stage_callback=stage_cb)
@@ -315,48 +638,57 @@ def build_auto_subtitle_tab():
                 enable_denoise, highpass_freq, lowpass_freq,
                 enable_normalize, enable_split_silence,
                 beam_size, temperature, enable_vad_filter, compute_type,
+                temp_format,
                 target_lang],
         outputs=[log, video_output, srt_output],
     )
 
 
-def build_asr_tab():
+def build_asr_tab(lang="zh"):
     """语音识别标签页：上传音频 → ASR 识别 → 下载字幕文件。"""
     with gr.Row():
         with gr.Column(scale=1):
             audio_file = gr.File(
-                label="上传音频文件",
+                label=_("upload_audio", lang),
                 file_types=[".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg"],
             )
+            add_t(audio_file, label="upload_audio")
             backend = gr.Dropdown(
-                label="识别后端",
+                label=_("backend", lang),
                 choices=["bcut", "jianying", "whisper-python", "whisper-cpp"],
                 value="bcut",
             )
+            add_t(backend, label="backend")
             language = gr.Textbox(
-                label="语言（可选）",
-                placeholder="留空自动检测，如 zh / en",
+                label=_("language", lang),
+                placeholder="Leave empty to auto-detect, e.g. zh/en",
             )
+            add_t(language, label="language", placeholder="language_placeholder")
             model = gr.Textbox(
-                label="模型（whisper 使用）",
+                label=_("model", lang),
                 placeholder="tiny / base / small / medium / large",
                 value="base",
             )
+            add_t(model, label="model")
             device = gr.Dropdown(
-                label="设备（whisper-python 使用）",
+                label=_("device", lang),
                 choices=["auto", "cpu", "cuda"],
                 value="auto",
             )
+            add_t(device, label="device")
             output_format = gr.Dropdown(
-                label="输出格式",
+                label=_("output_format", lang),
                 choices=["srt", "txt", "json"],
                 value="srt",
             )
-            btn = gr.Button("开始识别", variant="primary")
+            add_t(output_format, label="output_format")
+            btn = gr.Button(_("btn_asr_start", lang), variant="primary")
+            add_t(btn, value="btn_asr_start")
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            subtitle_output = gr.File(label="下载字幕", visible=False)
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            subtitle_output = gr.File(label=_("download_subtitle", lang), visible=False)
 
     def process(audio, backend_val, lang, model_name, dev, out_fmt,
                 progress=gr.Progress()):
@@ -423,33 +755,43 @@ def build_asr_tab():
     )
 
 
-def build_subtitle_tab():
+def build_subtitle_tab(lang="zh"):
     """视频字幕标签页：上传视频 + 字幕 → 嵌入字幕 → 下载视频。"""
     with gr.Row():
         with gr.Column(scale=1):
             video_file = gr.File(
-                label="上传视频文件",
+                label=_("upload_video", lang),
                 file_types=[".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm"],
             )
+            add_t(video_file, label="upload_video")
             subtitle_file = gr.File(
-                label="上传字幕文件",
+                label=_("upload_subtitle", lang),
                 file_types=[".srt", ".ass", ".lrc"],
             )
+            add_t(subtitle_file, label="upload_subtitle")
             mode = gr.Radio(
-                label="字幕模式",
-                choices=[("硬字幕（CPU编码）", "hard"),
-                         ("硬字幕（GPU加速）", "hard-cuda"),
-                         ("软字幕（独立轨道）", "soft")],
+                label=_("subtitle_mode", lang),
+                choices=[(_("subtitle_hard", lang), "hard"),
+                         (_("subtitle_hard_cuda", lang), "hard-cuda"),
+                         (_("subtitle_soft", lang), "soft")],
                 value="hard",
             )
-            font_name = gr.Textbox(label="字体", value="Microsoft YaHei")
-            font_size = gr.Number(label="字号", value=24, minimum=1, maximum=200)
-            font_color = gr.Textbox(label="字体颜色", value="white")
-            btn = gr.Button("开始嵌入", variant="primary")
+            add_t(mode, label="subtitle_mode", choices=[
+                ("subtitle_hard", "hard"), ("subtitle_hard_cuda", "hard-cuda"), ("subtitle_soft", "soft")
+            ])
+            font_name = gr.Textbox(label=_("font", lang), value="Microsoft YaHei")
+            add_t(font_name, label="font")
+            font_size = gr.Number(label=_("font_size", lang), value=24, minimum=1, maximum=200)
+            add_t(font_size, label="font_size")
+            font_color = gr.Textbox(label=_("font_color", lang), value="white")
+            add_t(font_color, label="font_color")
+            btn = gr.Button(_("btn_subtitle_start", lang), variant="primary")
+            add_t(btn, value="btn_subtitle_start")
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            video_output = gr.File(label="下载视频", visible=False)
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            video_output = gr.File(label=_("download_video", lang), visible=False)
 
     def process(video, subtitle, mode_val, fname, fsize, fcolor,
                 progress=gr.Progress()):
@@ -526,22 +868,28 @@ def build_subtitle_tab():
     )
 
 
-def build_clip_tab():
+def build_clip_tab(lang="zh"):
     """视频截取标签页：上传视频 → 设置起止时间 → 截取片段。"""
     with gr.Row():
         with gr.Column(scale=1):
             video_file = gr.File(
-                label="上传视频文件",
+                label=_("upload_video", lang),
                 file_types=[".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm"],
             )
-            start_time = gr.Number(label="开始时间（秒）", value=0, minimum=0)
-            end_time = gr.Number(label="结束时间（秒）", value=10, minimum=0)
-            lossless_cut = gr.Checkbox(label="无损剪辑", value=True)
-            btn = gr.Button("开始截取", variant="primary")
+            add_t(video_file, label="upload_video")
+            start_time = gr.Number(label=_("start_time", lang), value=0, minimum=0)
+            add_t(start_time, label="start_time")
+            end_time = gr.Number(label=_("end_time", lang), value=10, minimum=0)
+            add_t(end_time, label="end_time")
+            lossless_cut = gr.Checkbox(label=_("lossless_cut", lang), value=True)
+            add_t(lossless_cut, label="lossless_cut")
+            btn = gr.Button(_("btn_clip_start", lang), variant="primary")
+            add_t(btn, value="btn_clip_start")
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            video_output = gr.File(label="下载视频", visible=False)
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            video_output = gr.File(label=_("download_video", lang), visible=False)
 
     def process(video, start, end, lossless, progress=gr.Progress()):
         log_lines = []
@@ -602,28 +950,33 @@ def build_clip_tab():
     )
 
 
-def build_extract_tab():
+def build_extract_tab(lang="zh"):
     """音频提取标签页：上传视频 → 提取音频 → 下载音频。"""
     with gr.Row():
         with gr.Column(scale=1):
             video_file = gr.File(
-                label="上传视频文件",
+                label=_("upload_video", lang),
                 file_types=[".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm"],
             )
+            add_t(video_file, label="upload_video")
             audio_format = gr.Dropdown(
-                label="输出音频格式",
+                label=_("audio_format", lang),
                 choices=["mp3", "wav", "flac", "aac"],
                 value="mp3",
             )
+            add_t(audio_format, label="audio_format")
             bitrate = gr.Textbox(
-                label="比特率（可选）",
-                placeholder="如 192k，留空使用默认值",
+                label=_("bitrate", lang),
+                placeholder=_("bitrate_placeholder", lang),
             )
-            btn = gr.Button("开始提取", variant="primary")
+            add_t(bitrate, label="bitrate", placeholder="bitrate_placeholder")
+            btn = gr.Button(_("btn_extract_start", lang), variant="primary")
+            add_t(btn, value="btn_extract_start")
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            audio_output = gr.File(label="下载音频", visible=False)
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            audio_output = gr.File(label=_("download_audio", lang), visible=False)
 
     def process(video, fmt, bitrate_val, progress=gr.Progress()):
         log_lines = []
@@ -680,42 +1033,52 @@ def build_extract_tab():
     )
 
 
-def build_video_convert_tab():
+def build_video_convert_tab(lang="zh"):
     """视频转换标签页：上传视频 → 格式/参数设置 → 转换。"""
     with gr.Row():
         with gr.Column(scale=1):
             video_file = gr.File(
-                label="上传视频文件",
+                label=_("upload_video", lang),
                 file_types=[".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm"],
             )
+            add_t(video_file, label="upload_video")
             target_format = gr.Dropdown(
-                label="目标格式",
+                label=_("target_format", lang),
                 choices=["mp4", "mkv", "mov", "flv", "avi", "webm"],
                 value="mp4",
             )
+            add_t(target_format, label="target_format")
             preset = gr.Dropdown(
-                label="预设模板",
+                label=_("preset", lang),
                 choices=[
-                    ("无", "none"),
-                    ("短视频（1080x1920, 2Mbps）", "short_video"),
-                    ("高清（1920x1080, 4Mbps）", "hd"),
-                    ("省流量（854x480, 1Mbps）", "economy"),
+                    (_("preset_none", lang), "none"),
+                    (_("preset_short", lang), "short_video"),
+                    (_("preset_hd", lang), "hd"),
+                    (_("preset_economy", lang), "economy"),
                 ],
                 value="none",
             )
+            add_t(preset, label="preset", choices=[
+                ("preset_none", "none"), ("preset_short", "short_video"),
+                ("preset_hd", "hd"), ("preset_economy", "economy"),
+            ])
             resolution = gr.Textbox(
-                label="分辨率（可选）",
-                placeholder="如 1920x1080，预设为空时生效",
+                label=_("resolution", lang),
+                placeholder=_("resolution_placeholder", lang),
             )
+            add_t(resolution, label="resolution", placeholder="resolution_placeholder")
             bitrate = gr.Textbox(
-                label="视频码率（可选）",
-                placeholder="如 4M，预设为空时生效",
+                label=_("video_bitrate", lang),
+                placeholder=_("video_bitrate_placeholder", lang),
             )
-            btn = gr.Button("开始转换", variant="primary")
+            add_t(bitrate, label="video_bitrate", placeholder="video_bitrate_placeholder")
+            btn = gr.Button(_("btn_convert_start", lang), variant="primary")
+            add_t(btn, value="btn_convert_start")
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            video_output = gr.File(label="下载视频", visible=False)
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            video_output = gr.File(label=_("download_video", lang), visible=False)
 
     def process(video, target_fmt, preset_val, res, bitrate_val,
                 progress=gr.Progress()):
@@ -777,37 +1140,46 @@ def build_video_convert_tab():
     )
 
 
-def build_audio_convert_tab():
+def build_audio_convert_tab(lang="zh"):
     """音频转换标签页：上传音频 → 参数设置 → 转换。"""
     with gr.Row():
         with gr.Column(scale=1):
             audio_file = gr.File(
-                label="上传音频文件",
+                label=_("upload_audio", lang),
                 file_types=[".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aac"],
             )
+            add_t(audio_file, label="upload_audio")
             target_format = gr.Dropdown(
-                label="目标格式",
+                label=_("target_format", lang),
                 choices=["mp3", "wav", "flac", "m4a", "ogg", "aac"],
                 value="mp3",
             )
+            add_t(target_format, label="target_format")
             bitrate = gr.Textbox(
-                label="比特率（可选）",
+                label=_("bitrate", lang),
                 placeholder="如 320k，留空使用默认值",
             )
+            add_t(bitrate, label="bitrate", placeholder="bitrate_placeholder")
             sample_rate = gr.Number(
-                label="采样率（可选）",
+                label=_("sample_rate", lang),
                 value=44100, minimum=8000, maximum=192000,
             )
+            add_t(sample_rate, label="sample_rate")
             channels = gr.Dropdown(
-                label="声道",
-                choices=[("立体声", "stereo"), ("单声道", "mono")],
+                label=_("channels", lang),
+                choices=[(_("channels_stereo", lang), "stereo"), (_("channels_mono", lang), "mono")],
                 value="stereo",
             )
-            btn = gr.Button("开始转换", variant="primary")
+            add_t(channels, label="channels", choices=[
+                ("channels_stereo", "stereo"), ("channels_mono", "mono"),
+            ])
+            btn = gr.Button(_("btn_convert_start", lang), variant="primary")
+            add_t(btn, value="btn_convert_start")
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            audio_output = gr.File(label="下载音频", visible=False)
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            audio_output = gr.File(label=_("download_audio", lang), visible=False)
 
     def process(audio, target_fmt, bitrate_val, sr, ch,
                 progress=gr.Progress()):
@@ -871,25 +1243,31 @@ def build_audio_convert_tab():
     )
 
 
-def build_merge_tab():
+def build_merge_tab(lang="zh"):
     """音视频合成标签页：上传音频 + 可选视频 → 合成输出。"""
     with gr.Row():
         with gr.Column(scale=1):
             audio_file = gr.File(
-                label="上传音频文件（必选）",
+                label=_("upload_audio_mandatory", lang),
                 file_types=[".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg"],
             )
+            add_t(audio_file, label="upload_audio_mandatory")
             video_file = gr.File(
-                label="上传视频文件（可选）",
+                label=_("upload_video_optional", lang),
                 file_types=[".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm"],
             )
-            offset = gr.Number(label="音轨偏移（秒）", value=0)
-            mute_original = gr.Checkbox(label="静音原视频音轨", value=True)
-            btn = gr.Button("开始合成", variant="primary")
+            add_t(video_file, label="upload_video_optional")
+            offset = gr.Number(label=_("audio_offset", lang), value=0)
+            add_t(offset, label="audio_offset")
+            mute_original = gr.Checkbox(label=_("mute_original", lang), value=True)
+            add_t(mute_original, label="mute_original")
+            btn = gr.Button(_("btn_merge_start", lang), variant="primary")
+            add_t(btn, value="btn_merge_start")
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            video_output = gr.File(label="下载文件", visible=False)
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            video_output = gr.File(label=_("download_file", lang), visible=False)
 
     def process(audio, video, offset_val, mute, progress=gr.Progress()):
         log_lines = []
@@ -949,30 +1327,38 @@ def build_merge_tab():
     )
 
 
-def build_lyric_tab():
+def build_lyric_tab(lang="zh"):
     """歌词嵌入标签页：上传音频 + LRC 歌词 → 嵌入元数据或封面。"""
     with gr.Row():
         with gr.Column(scale=1):
             audio_file = gr.File(
-                label="上传音频文件",
+                label=_("upload_audio", lang),
                 file_types=[".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg"],
             )
+            add_t(audio_file, label="upload_audio")
             lrc_file = gr.File(
-                label="上传 LRC 歌词文件",
+                label=_("upload_lrc", lang),
                 file_types=[".lrc"],
             )
+            add_t(lrc_file, label="upload_lrc")
             mode = gr.Radio(
-                label="嵌入模式",
-                choices=[("元数据标签", "metadata"),
-                         ("封面图片", "cover")],
+                label=_("lyric_mode", lang),
+                choices=[(_("lyric_metadata", lang), "metadata"),
+                         (_("lyric_cover", lang), "cover")],
                 value="metadata",
             )
-            offset = gr.Number(label="歌词偏移（秒，±5）", value=0, minimum=-5, maximum=5)
-            btn = gr.Button("开始嵌入", variant="primary")
+            add_t(mode, label="lyric_mode", choices=[
+                ("lyric_metadata", "metadata"), ("lyric_cover", "cover"),
+            ])
+            offset = gr.Number(label=_("lyric_offset", lang), value=0, minimum=-5, maximum=5)
+            add_t(offset, label="lyric_offset")
+            btn = gr.Button(_("btn_lyric_start", lang), variant="primary")
+            add_t(btn, value="btn_lyric_start")
 
         with gr.Column(scale=2):
-            log = gr.Textbox(label="处理日志", lines=20, max_lines=30, interactive=False)
-            audio_output = gr.File(label="下载音频", visible=False)
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            audio_output = gr.File(label=_("download_audio", lang), visible=False)
 
     def process(audio, lrc, mode_val, offset_val, progress=gr.Progress()):
         log_lines = []
@@ -1038,43 +1424,67 @@ def build_lyric_tab():
 # 应用创建
 # ============================================================
 
-def create_app():
+def create_app(lang: str = "zh"):
     """创建 Gradio 应用，包含全部 9 个功能标签页。"""
     with gr.Blocks(
-        title="流媒工坊 - MediaFlow",
+        title=_("app_title", lang),
     ) as app:
-        # 顶部标题
-        gr.Markdown("# 🎬 流媒工坊 MediaFlow")
-        gr.HTML(_check_ffmpeg())
+        with gr.Row():
+            gr.Markdown(f"# 🎬 {_('app_title', lang)}")
+            lang_radio = gr.Radio(
+                choices=[("中文", "zh"), ("English", "en")],
+                value=lang,
+                label=_("language_label", lang),
+                scale=0,
+                min_width=200,
+            )
+        gr.HTML(_check_ffmpeg(lang))
 
         # 标签页
         with gr.Tabs():
-            with gr.Tab("自动字幕", id="auto_subtitle"):
-                build_auto_subtitle_tab()
+            with gr.Tab(_("tab_auto_subtitle", lang), id="auto_subtitle") as tab_auto:
+                add_t(tab_auto, label="tab_auto_subtitle")
+                build_auto_subtitle_tab(lang)
 
-            with gr.Tab("语音识别", id="asr"):
-                build_asr_tab()
+            with gr.Tab(_("tab_asr", lang), id="asr") as tab_asr:
+                add_t(tab_asr, label="tab_asr")
+                build_asr_tab(lang)
 
-            with gr.Tab("视频字幕", id="subtitle"):
-                build_subtitle_tab()
+            with gr.Tab(_("tab_subtitle", lang), id="subtitle") as tab_subtitle:
+                add_t(tab_subtitle, label="tab_subtitle")
+                build_subtitle_tab(lang)
 
-            with gr.Tab("视频截取", id="clip"):
-                build_clip_tab()
+            with gr.Tab(_("tab_clip", lang), id="clip") as tab_clip:
+                add_t(tab_clip, label="tab_clip")
+                build_clip_tab(lang)
 
-            with gr.Tab("音频提取", id="extract"):
-                build_extract_tab()
+            with gr.Tab(_("tab_extract", lang), id="extract") as tab_extract:
+                add_t(tab_extract, label="tab_extract")
+                build_extract_tab(lang)
 
-            with gr.Tab("视频转换", id="video_convert"):
-                build_video_convert_tab()
+            with gr.Tab(_("tab_video_convert", lang), id="video_convert") as tab_video_convert:
+                add_t(tab_video_convert, label="tab_video_convert")
+                build_video_convert_tab(lang)
 
-            with gr.Tab("音频转换", id="audio_convert"):
-                build_audio_convert_tab()
+            with gr.Tab(_("tab_audio_convert", lang), id="audio_convert") as tab_audio_convert:
+                add_t(tab_audio_convert, label="tab_audio_convert")
+                build_audio_convert_tab(lang)
 
-            with gr.Tab("音视频合成", id="merge"):
-                build_merge_tab()
+            with gr.Tab(_("tab_merge", lang), id="merge") as tab_merge:
+                add_t(tab_merge, label="tab_merge")
+                build_merge_tab(lang)
 
-            with gr.Tab("歌词嵌入", id="lyric"):
-                build_lyric_tab()
+            with gr.Tab(_("tab_lyric", lang), id="lyric") as tab_lyric:
+                add_t(tab_lyric, label="tab_lyric")
+                build_lyric_tab(lang)
+
+        # 语言切换（实时，无刷新）
+        # 注：必须放在所有标签页之后，确保 _TRANSLATABLE 已填充所有组件
+        lang_radio.change(
+            fn=_t_update,
+            inputs=lang_radio,
+            outputs=[comp for comp, _ in _TRANSLATABLE],
+        )
 
     return app
 

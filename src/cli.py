@@ -493,31 +493,40 @@ def asr(
 
 @app.command(help="一键视频自动加字幕：提取音频 → 语音识别 → 生成 SRT → 硬字幕嵌入")
 def auto_subtitle(
+    # ── 基础参数 ──
     video: str = typer.Argument(..., help="视频文件路径，支持 glob 通配符批量匹配"),
     backend: str = typer.Option("bcut", "--backend", "-b", help="ASR 识别引擎：bcut（必剪）/ jianying（剪映）/ whisper-cpp / whisper-python"),
-    output: Optional[str] = typer.Option(None, "--output", "-o", help="输出目录，不指定时使用视频同级 output/ 目录"),
-    language: Optional[str] = typer.Option(None, "--language", "-l", help="ASR 语言代码，如 zh/en/ja（whisper 后端自动检测）"),
     model: Optional[str] = typer.Option(None, "--model", "-m", help="Whisper 模型名称：tiny/base/small/medium/large 或 ggml 模型路径"),
-    whisper_path: Optional[str] = typer.Option(None, "--whisper-path", help="whisper-cpp 可执行文件路径（仅 whisper-cpp 后端）"),
+    language: Optional[str] = typer.Option(None, "--language", "-l", help="ASR 语言代码，如 zh/en/ja（whisper 后端自动检测）"),
     device: str = typer.Option("auto", "--device", "-d", help="运行设备：auto/cpu/cuda/mps（仅 whisper-python 后端）"),
-    keep_temp: bool = typer.Option(False, "--keep-temp", help="保留中间临时音频文件"),
-    word_timestamp: bool = typer.Option(False, "--word-timestamp", "-w", help="启用词级时间戳（仅 bcut/jianying 后端）"),
+    output: Optional[str] = typer.Option(None, "--output", "-o", help="输出目录，不指定时使用视频同级 output/ 目录"),
+
+    # ── 输出控制 ──
+    subtitle_mode: str = typer.Option("hard", "--subtitle-mode", "-sm", help="字幕模式：hard（硬字幕CPU）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕独立轨道）"),
+    nvenc_preset: str = typer.Option("p4", "--nvenc-preset", help="NVENC 编码预设 p1~p7（仅 hard-cuda 模式，p1最快p7质量最好）"),
     font_name: Optional[str] = typer.Option(None, "--font-name", help="字幕字体名称（默认微软雅黑）"),
     font_size: Optional[int] = typer.Option(None, "--font-size", help="字幕字号（默认 24）"),
     font_color: Optional[str] = typer.Option(None, "--font-color", help="字幕颜色（默认 white）"),
+    keep_temp: bool = typer.Option(False, "--keep-temp", help="保留中间临时音频文件"),
+
+    # ── 翻译 ──
     target_lang: Optional[str] = typer.Option(None, "--target-lang", "-t", help="翻译目标语言，如：英语/日语/韩语（不指定则不翻译）"),
-    subtitle_mode: str = typer.Option("hard", "--subtitle-mode", "-sm", help="字幕模式：hard（硬字幕CPU）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕独立轨道）"),
-    nvenc_preset: str = typer.Option("p4", "--nvenc-preset", help="NVENC 编码预设 p1~p7（仅 hard-cuda 模式，p1最快p7质量最好）"),
+
+    # ── 音频预处理 ──
     denoise: bool = typer.Option(False, "--denoise/--no-denoise", help="启用降噪滤镜（highpass+lowpass 过滤背景噪音）"),
     highpass: float = typer.Option(200, help="高通滤波器频率 (Hz)，仅 --denoise 时生效"),
     lowpass: float = typer.Option(3000, help="低通滤波器频率 (Hz)，仅 --denoise 时生效"),
     normalize: bool = typer.Option(False, "--normalize/--no-normalize", help="启用音量标准化（loudnorm 统一响度）"),
     split_silence: bool = typer.Option(False, "--split-silence/--no-split-silence", help="启用静音分割（取最长人声片段）"),
+
+    # ── Whisper 高级参数 ──
     beam_size: int = typer.Option(5, help="Whisper 束搜索宽度（1-10，越大越准但越慢）"),
     temperature: float = typer.Option(0.0, help="Whisper 解码温度（0=最确定稳定）"),
     vad_filter: bool = typer.Option(False, "--vad-filter/--no-vad-filter", help="启用 VAD 过滤（自动跳过静音段落，需 faster-whisper 后端）"),
-    temp_format: str = typer.Option("mp3", "--temp-format", help="临时音频格式：mp3（默认，省磁盘）/ wav（不压缩更快）"),
     compute_type: str = typer.Option("float16", "--compute-type", help="Whisper 模型计算类型：float16（默认，半精度快）/ float32（全精度）/ int8（量化更快，需 faster-whisper）"),
+    temp_format: str = typer.Option("mp3", "--temp-format", help="临时音频格式：mp3（默认，省磁盘）/ wav（不压缩更快）"),
+
+    # ── 其他 ──
     verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
 ):
     """视频自动加字幕：提取音频 → 语音识别 → 生成 SRT 字幕 → 嵌入字幕（支持硬字幕/软字幕）。"""
@@ -541,12 +550,8 @@ def auto_subtitle(
                     asr_kwargs["whisper_model"] = model
                 else:
                     asr_kwargs["model_name"] = model
-            if whisper_path:
-                asr_kwargs["whisper_cpp_path"] = whisper_path
             if device and backend == "whisper-python":
                 asr_kwargs["device"] = device
-            if word_timestamp:
-                asr_kwargs["need_word_time_stamp"] = True
 
             # 构建字幕样式参数
             style_kwargs = {}
@@ -567,12 +572,13 @@ def auto_subtitle(
                 output_dir=output,
                 target_language=target_lang,
                 subtitle_mode=subtitle_mode,
-                # V2.0 新增参数
+                # 音频预处理参数
                 denoise=denoise,
                 highpass=highpass,
                 lowpass=lowpass,
                 normalize=normalize,
                 split_silence=split_silence,
+                # Whisper 高级参数
                 beam_size=beam_size,
                 temperature=temperature,
                 vad_filter=vad_filter,
@@ -599,6 +605,7 @@ def webui(
     port: int = typer.Option(7860, "--port", "-p", help="Web 服务端口号"),
     host: str = typer.Option("127.0.0.1", "--host", "-H", help="绑定地址"),
     share: bool = typer.Option(False, "--share", "-s", help="创建公开共享链接"),
+    lang: str = typer.Option("zh", "--lang", help="界面语言：zh/en"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
 ):
     """启动 Gradio Web 图形界面。"""
@@ -610,8 +617,8 @@ def webui(
         raise typer.Exit(code=1)
 
     from src.webui.app import create_app
-    logger.info(f"正在启动 WebUI (http://{host}:{port})...")
-    app = create_app()
+    logger.info(f"正在启动 WebUI (http://{host}:{port}), 语言={lang}...")
+    app = create_app(lang=lang)
     app.queue(default_concurrency_limit=5).launch(
         server_name=host,
         server_port=port,
