@@ -27,6 +27,7 @@ class AutoSubtitlePipeline:
         output_dir: 输出目录，None 时使用视频所在目录
         target_language: 目标语言名称，如"英语""日语""韩语"，None 时不翻译只原样嵌入
         subtitle_mode: 字幕模式，"hard" 硬字幕（嵌入画面）或 "soft" 软字幕（独立轨道）
+        wrap_style: ASS 自动折行模式，0=智能折行，1=仅 \\N 换行，2=不折行，3=同 0 但折行宽度更大（默认 0）
         denoise: 是否启用降噪滤镜（默认 False）
         highpass: 高通滤波器频率 Hz（默认 200）
         lowpass: 低通滤波器频率 Hz（默认 3000）
@@ -58,6 +59,7 @@ class AutoSubtitlePipeline:
         output_dir: Optional[str] = None,
         target_language: Optional[str] = None,
         subtitle_mode: str = "hard",
+        wrap_style: int = 0,
         # V2.0: 音频预处理参数
         denoise: bool = False,
         highpass: int = 200,
@@ -115,6 +117,7 @@ class AutoSubtitlePipeline:
         self.target_language = target_language
         self.subtitle_mode = subtitle_mode
         self.nvenc_preset = self.subtitle_style.get("nvenc_preset", "p4")
+        self.wrap_style = wrap_style
 
         # V2.0: 音频预处理参数
         self.denoise = denoise
@@ -320,6 +323,7 @@ class AutoSubtitlePipeline:
                 mode=self.subtitle_mode,
                 output_path=self._output_video_path,
                 nvenc_preset=self.nvenc_preset,
+                wrap_style=self.wrap_style,
                 **style_kwargs,
             )
             embed_result = adder.run()

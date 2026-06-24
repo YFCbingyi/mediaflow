@@ -7,10 +7,11 @@
 import os
 import re
 import subprocess
+import logging
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from src.core.ffmpeg_base import get_ffmpeg_path, FFmpegError
+from src.core.ffmpeg_base import get_ffmpeg_path, get_ffprobe_path, FFmpegError
 from src.utils.config import config
 from src.utils.file_helper import (
     validate_file_exists,
@@ -19,7 +20,9 @@ from src.utils.file_helper import (
     get_file_format,
     ensure_output_dir,
 )
-from src.utils.time_parser import parse_time_to_seconds, seconds_to_srt_time
+from src.utils.time_parser import parse_time_to_seconds, seconds_to_srt_time, seconds_to_ass_time
+
+logger = logging.getLogger(__name__)
 
 # ============================================================
 # 常量定义
@@ -213,8 +216,14 @@ def _build_subtitles_filter_str(
     font_color: str,
     font_outline: str,
     position: str,
+    wrap_style: int = 0,
+    video_width: int = 0,
+    video_height: int = 0,
 ) -> str:
-    """构建 FFmpeg subtitles filter 字符串。
+    """构建 FFmpeg ass filter 字符串。
+
+    先将 SRT 转换为 ASS（样式写入 ASS 头），再用 ass filter 渲染，
+    避免 subtitles filter + force_style 导致的重复渲染问题。
 
     Args:
         subtitle_path: 字幕文件路径
@@ -223,26 +232,33 @@ def _build_subtitles_filter_str(
         font_color: 字体颜色
         font_outline: 描边颜色
         position: 位置（bottom/top/middle）
+        wrap_style: ASS 自动折行模式
+        video_width: 视频宽度（像素）
+        video_height: 视频高度（像素）
 
     Returns:
         FFmpeg video filter 字符串
     """
-    filter_path = _escape_filter_path(subtitle_path)
-
-    ass_color = _color_to_ass(font_color)
-    ass_outline = _color_to_ass(font_outline)
     alignment = _POSITION_MAP.get(position, 2)
 
-    style_parts = [
-        f"FontName={font_name}",
-        f"FontSize={font_size}",
-        f"PrimaryColour={ass_color}",
-        f"OutlineColour={ass_outline}",
-        f"Alignment={alignment}",
-    ]
-    force_style = ",".join(style_parts)
+    # 生成 ASS 文件路径（与 SRT 同目录，后缀替换为 .ass）
+    ass_path = os.path.splitext(subtitle_path)[0] + "_temp.ass"
 
-    return f"subtitles={filter_path}:force_style='{force_style}'"
+    _srt_to_ass(
+        srt_path=subtitle_path,
+        ass_path=ass_path,
+        font_name=font_name,
+        font_size=font_size,
+        font_color=font_color,
+        font_outline=font_outline,
+        alignment=alignment,
+        wrap_style=wrap_style,
+        video_width=video_width,
+        video_height=video_height,
+    )
+
+    escaped = _escape_filter_path(ass_path)
+    return f"ass={escaped}"
 
 
 def _get_output_format(output_path: str) -> str:
@@ -256,6 +272,244 @@ def _get_output_format(output_path: str) -> str:
     """
     fmt = get_file_format(output_path)
     return fmt if fmt else "mp4"
+
+
+def _detect_video_width(video_path: str) -> int:
+    """使用 ffprobe 检测视频宽度（像素）。
+
+    Args:
+        video_path: 视频文件路径
+
+    Returns:
+        视频宽度（像素），检测失败时返回 0（不设置 PlayResX）
+    """
+    try:
+        ffprobe_path = get_ffprobe_path()
+        cmd = [
+            ffprobe_path,
+            "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=width",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            video_path,
+        ]
+        logger.debug(f"检测视频宽度：{' '.join(cmd)}")
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+            text=True, encoding="utf-8", errors="replace",
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            width = int(result.stdout.strip())
+            logger.debug(f"视频宽度检测结果：{width}")
+            return width
+        logger.warning(f"视频宽度检测失败，ffprobe 返回：{result.stderr.strip()}")
+    except (FFmpegError, ValueError, subprocess.TimeoutExpired, OSError) as e:
+        logger.warning(f"视频宽度检测异常：{e}")
+
+    return 0
+
+
+def _detect_video_height(video_path: str) -> int:
+    """使用 ffprobe 检测视频高度（像素）。
+
+    Args:
+        video_path: 视频文件路径
+
+    Returns:
+        视频高度（像素），检测失败时返回 0
+    """
+    try:
+        ffprobe_path = get_ffprobe_path()
+        cmd = [
+            ffprobe_path,
+            "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=height",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            video_path,
+        ]
+        logger.debug(f"检测视频高度：{' '.join(cmd)}")
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+            text=True, encoding="utf-8", errors="replace",
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            height = int(result.stdout.strip())
+            logger.debug(f"视频高度检测结果：{height}")
+            return height
+        logger.warning(f"视频高度检测失败，ffprobe 返回：{result.stderr.strip()}")
+    except (FFmpegError, ValueError, subprocess.TimeoutExpired, OSError) as e:
+        logger.warning(f"视频高度检测异常：{e}")
+
+    return 0
+
+
+def _srt_to_ass(
+    srt_path: str,
+    ass_path: str,
+    font_name: str,
+    font_size: int,
+    font_color: str,
+    font_outline: str,
+    alignment: int,
+    wrap_style: int = 0,
+    video_width: int = 0,
+    video_height: int = 0,
+) -> str:
+    """将 SRT 字幕文件转换为 ASS 格式，样式参数直接写入 ASS 头。
+
+    避免使用 FFmpeg subtitles filter 的 force_style 导致的重复渲染问题。
+
+    Args:
+        srt_path: SRT 字幕文件路径
+        ass_path: 输出的 ASS 文件路径
+        font_name: 字体名称
+        font_size: 字号
+        font_color: 字体颜色
+        font_outline: 描边颜色
+        alignment: ASS 对齐方式（2=底部居中，5=中间居中，8=顶部居中）
+        wrap_style: ASS 自动折行模式
+        video_width: 视频宽度（像素），0 时使用 1920
+        video_height: 视频高度（像素），0 时使用 1080
+
+    Returns:
+        生成的 ASS 文件路径
+    """
+    # 默认分辨率
+    if video_width <= 0:
+        video_width = 1920
+        logger.debug(f"未检测到视频宽度，使用默认值：{video_width}")
+    if video_height <= 0:
+        video_height = 1080
+        logger.debug(f"未检测到视频高度，使用默认值：{video_height}")
+
+    # 转换颜色为 ASS 格式
+    primary_colour = _color_to_ass(font_color)
+    outline_colour = _color_to_ass(font_outline)
+
+    logger.info(
+        f"转换字幕样式：{srt_path} → {ass_path}，"
+        f"字体={font_name}，字号={font_size}，颜色={primary_colour}，"
+        f"描边={outline_colour}，对齐={alignment}，"
+        f"折行模式={wrap_style}，分辨率={video_width}x{video_height}"
+    )
+
+    # 写入 ASS 文件头
+    with open(ass_path, "w", encoding="utf-8") as f:
+        f.write("[Script Info]\n")
+        f.write("; Generated by MediaFlow\n")
+        f.write("ScriptType: v4.00+\n")
+        f.write(f"PlayResX: {video_width}\n")
+        f.write(f"PlayResY: {video_height}\n")
+        f.write(f"WrapStyle: {wrap_style}\n")
+        f.write("ScaledBorderAndShadow: yes\n")
+        f.write("\n")
+        f.write("[V4+ Styles]\n")
+        f.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+        f.write(f"Style: Default,{font_name},{font_size},{primary_colour},&H00000000,{outline_colour},&H00000000,0,0,0,0,100,100,0,0,1,2,0,{alignment},10,10,10,1\n")
+        f.write("\n")
+        f.write("[Events]\n")
+        f.write("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+
+        # 解析 SRT 并写入事件
+        _append_srt_events_to_ass(f, srt_path, font_size, video_width)
+
+    return ass_path
+
+
+def _append_srt_events_to_ass(ass_file, srt_path: str, font_size: int = 24, video_width: int = 0) -> None:
+    """解析 SRT 文件并将字幕事件写入已打开的 ASS 文件。
+
+    Args:
+        ass_file: 已打开的 ASS 文件对象（[Events] 头已写入）
+        srt_path: SRT 文件路径
+        font_size: 字号，用于计算折行字符数
+        video_width: 视频宽度（像素），用于计算折行字符数
+    """
+    # SRT 时间戳正则：HH:MM:SS,mmm --> HH:MM:SS,mmm
+    time_pattern = re.compile(
+        r"(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})"
+    )
+
+    # 计算中文字符每行最大字符数
+    # 留白系数 0.85，中文宽度约 1.2 倍 font_size，加上两侧 MarginL/MarginR=10 的边距
+    if video_width > 0 and font_size > 0:
+        char_width = font_size * 1.2
+        usable_width = video_width * 0.85 - 20  # 20 像素用于两侧 Margin
+        max_chars_per_line = max(10, int(usable_width / char_width))
+    else:
+        max_chars_per_line = 30
+
+    logger.debug(f"折行参数：视频宽度={video_width}，字号={font_size}，每行最多={max_chars_per_line} 个中文字符")
+
+    with open(srt_path, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+
+        # 跳过空行和序号行
+        if not line or line.isdigit():
+            i += 1
+            continue
+
+        # 匹配时间戳行
+        match = time_pattern.match(line)
+        if match:
+            start_srt, end_srt = match.group(1), match.group(2)
+
+            # 转换时间格式：SRT (HH:MM:SS,mmm) → ASS (H:MM:SS.cc)
+            start_sec = parse_time_to_seconds(start_srt)
+            end_sec = parse_time_to_seconds(end_srt)
+            start_ass = seconds_to_ass_time(start_sec)
+            end_ass = seconds_to_ass_time(end_sec)
+
+            # 收集字幕文本（可能有多行）
+            text_lines = []
+            i += 1
+            while i < len(lines) and lines[i].strip() and not time_pattern.match(lines[i].strip()):
+                text_lines.append(lines[i].strip())
+                i += 1
+
+            # 对没有空格的连续文本（如中文）按宽度计算每行字符数来插入换行
+            wrapped_lines = []
+            for line in text_lines:
+                if " " not in line and len(line) > max_chars_per_line:
+                    for j in range(0, len(line), max_chars_per_line):
+                        wrapped_lines.append(line[j:j + max_chars_per_line])
+                else:
+                    wrapped_lines.append(line)
+
+            text = "\\N".join(wrapped_lines)
+            # 转义 ASS 特殊字符
+            text = text.replace("{", "\\{").replace("}", "\\}")
+
+            print(f"[ASS 折行] {start_ass} --> {end_ass} | {text}")
+
+            ass_file.write(f"Dialogue: 0,{start_ass},{end_ass},Default,,0,0,0,,{text}\n")
+        else:
+            i += 1
+
+
+# 支持的 ASS WrapStyle 值
+_SUPPORTED_WRAP_STYLES = {0, 1, 2, 3}
+
+
+def _cleanup_temp_ass(subtitle_path: str) -> None:
+    """清理硬字幕模式下生成的临时 ASS 文件。
+
+    Args:
+        subtitle_path: 原始字幕文件路径（用于推导 ASS 文件路径）
+    """
+    if not subtitle_path:
+        return
+    ass_path = os.path.splitext(subtitle_path)[0] + "_temp.ass"
+    try:
+        if os.path.exists(ass_path):
+            os.unlink(ass_path)
+    except OSError:
+        pass
 
 
 # ============================================================
@@ -298,6 +552,7 @@ class SubtitleAdder:
         position: str = "bottom",
         output_path: Optional[str] = None,
         nvenc_preset: str = "p4",
+        wrap_style: int = 0,
     ):
         """初始化字幕添加器。
 
@@ -312,6 +567,7 @@ class SubtitleAdder:
             position: 字幕位置，默认 "bottom"（底部居中）
             output_path: 输出路径（可选，默认自动生成）
             nvenc_preset: NVENC 编码预设，默认 "p4"，可选 p1~p7（p1 最快，p7 最慢质量最好）
+            wrap_style: ASS 自动折行模式，0=智能折行，1=仅 \\N 换行，2=不折行，3=同 0 但折行宽度更大
 
         Raises:
             ValueError: 参数校验失败时抛出中文异常
@@ -335,6 +591,12 @@ class SubtitleAdder:
         if font_size < 1 or font_size > 200:
             raise ValueError(f"字号超出有效范围（1-200）：{font_size}")
 
+        # 校验折行模式
+        if wrap_style not in _SUPPORTED_WRAP_STYLES:
+            raise ValueError(
+                f"不支持的折行模式：{wrap_style}，仅支持：{', '.join(str(s) for s in sorted(_SUPPORTED_WRAP_STYLES))}"
+            )
+
         self.video_path = video_path
         self.subtitle_path = subtitle_path
         self.mode = mode
@@ -345,6 +607,13 @@ class SubtitleAdder:
         self.position = position
         self.output_path = output_path
         self.nvenc_preset = nvenc_preset
+        self.wrap_style = wrap_style
+
+        logger.info(
+            f"初始化字幕添加器：视频={video_path}，字幕={subtitle_path}，"
+            f"模式={mode}，字体={font_name}/{font_size}，"
+            f"位置={position}，NVENC预设={nvenc_preset}，折行模式={wrap_style}"
+        )
 
     # ----------------------------------------------------------
     # 内部校验
@@ -358,12 +627,16 @@ class SubtitleAdder:
             ValueError: 文件格式不支持时抛出
         """
         # 校验视频文件
+        logger.debug(f"校验视频文件：{self.video_path}")
         validate_file_exists(self.video_path)
         validate_file_format(self.video_path, config.video_formats)
 
         # 校验字幕文件
+        logger.debug(f"校验字幕文件：{self.subtitle_path}")
         validate_file_exists(self.subtitle_path)
         validate_file_format(self.subtitle_path, config.subtitle_formats)
+
+        logger.debug("文件校验通过")
 
     # ----------------------------------------------------------
     # LRC 格式预处理
@@ -394,38 +667,51 @@ class SubtitleAdder:
         Returns:
             dict: {"success": True/False, "output_path": "...", "message": "..."}
         """
+        logger.info(f"开始处理：{self.video_path}")
         try:
             # 1. 前置校验
             self._validate()
 
             # 2. 预处理字幕（LRC → SRT）
             actual_subtitle = self._prepare_subtitle()
+            logger.debug(f"实际使用的字幕文件：{actual_subtitle}")
 
             # 3. 确定输出路径
             video_format = get_file_format(self.video_path)
             if self.output_path:
                 output = self.output_path
+                logger.debug(f"使用指定的输出路径：{output}")
             else:
                 output = get_output_path(self.video_path, video_format)
+                logger.debug(f"自动生成的输出路径：{output}")
 
             # 4. 确保输出目录存在
             output_dir = os.path.dirname(os.path.abspath(output))
             os.makedirs(output_dir, exist_ok=True)
+            logger.debug(f"输出目录已确认：{output_dir}")
 
             # 5. 获取 FFmpeg 路径
             ffmpeg_path = get_ffmpeg_path()
+            logger.debug(f"FFmpeg 路径：{ffmpeg_path}")
 
-            # 6. 构建 FFmpeg 命令
+            # 6. 检测视频分辨率（用于字幕自动折行 + ASS PlayResX/Y）
+            video_width = _detect_video_width(self.video_path)
+            video_height = _detect_video_height(self.video_path)
+            logger.debug(f"视频分辨率：{video_width}x{video_height}")
+
+            # 7. 构建 FFmpeg 命令
             output_ext = _get_output_format(output)
 
             if self.mode == "hard":
-                cmd = self._build_hard_cmd(ffmpeg_path, actual_subtitle, output)
+                cmd = self._build_hard_cmd(ffmpeg_path, actual_subtitle, output, video_width, video_height)
             elif self.mode == "hard-cuda":
-                cmd = self._build_hard_cuda_cmd(ffmpeg_path, actual_subtitle, output)
+                cmd = self._build_hard_cuda_cmd(ffmpeg_path, actual_subtitle, output, video_width, video_height)
             else:
                 cmd = self._build_soft_cmd(ffmpeg_path, actual_subtitle, output)
 
-            # 7. 执行 FFmpeg
+            logger.debug(f"FFmpeg 命令：{' '.join(cmd)}")
+
+            # 8. 执行 FFmpeg
             result = subprocess.run(
                 cmd,
                 stdout=subprocess.PIPE,
@@ -440,6 +726,8 @@ class SubtitleAdder:
                     "output_path": "",
                     "message": f"FFmpeg 执行失败（退出码 {result.returncode}）：{error_detail}",
                 }
+
+            logger.debug(f"FFmpeg 执行完成，退出码：{result.returncode}")
 
             return {
                 "success": True,
@@ -465,19 +753,26 @@ class SubtitleAdder:
                 "output_path": "",
                 "message": f"添加字幕时发生未知错误：{str(e)}",
             }
+        finally:
+            # 清理硬字幕模式下生成的临时 ASS 文件
+            if self.mode in ("hard", "hard-cuda"):
+                _cleanup_temp_ass(actual_subtitle)
 
     def _build_hard_cmd(
-        self, ffmpeg_path: str, subtitle: str, output: str
+        self, ffmpeg_path: str, subtitle: str, output: str,
+        video_width: int = 0, video_height: int = 0,
     ) -> List[str]:
         """构建硬字幕模式的 FFmpeg 命令。
 
-        使用 subtitles video filter 将字幕嵌入视频画面。
-        支持通过 force_style 参数自定义字体样式。
+        使用 ass video filter 将字幕嵌入视频画面。
+        先将 SRT 转为 ASS 样式文件，再通过 ass filter 渲染。
 
         Args:
             ffmpeg_path: FFmpeg 可执行文件路径
             subtitle: 字幕文件路径
             output: 输出文件路径
+            video_width: 视频宽度（像素），用于自动折行
+            video_height: 视频高度（像素），用于 ASS PlayResY
 
         Returns:
             FFmpeg 命令行参数列表
@@ -489,11 +784,16 @@ class SubtitleAdder:
             self.font_color,
             self.font_outline,
             self.position,
+            wrap_style=self.wrap_style,
+            video_width=video_width,
+            video_height=video_height,
         )
         return [
             ffmpeg_path,
             "-i", self.video_path,
             "-vf", filter_str,
+            "-map", "0:v",
+            "-map", "0:a",
             "-c:v", "libx264",
             "-crf", "23",
             "-preset", "fast",
@@ -503,7 +803,8 @@ class SubtitleAdder:
         ]
 
     def _build_hard_cuda_cmd(
-        self, ffmpeg_path: str, subtitle: str, output: str
+        self, ffmpeg_path: str, subtitle: str, output: str,
+        video_width: int = 0, video_height: int = 0,
     ) -> List[str]:
         """构建硬字幕 CUDA 加速模式的 FFmpeg 命令。
 
@@ -514,6 +815,8 @@ class SubtitleAdder:
             ffmpeg_path: FFmpeg 可执行文件路径
             subtitle: 字幕文件路径
             output: 输出文件路径
+            video_width: 视频宽度（像素），用于自动折行
+            video_height: 视频高度（像素），用于 ASS PlayResY
 
         Returns:
             FFmpeg 命令行参数列表
@@ -525,11 +828,16 @@ class SubtitleAdder:
             self.font_color,
             self.font_outline,
             self.position,
+            wrap_style=self.wrap_style,
+            video_width=video_width,
+            video_height=video_height,
         )
         return [
             ffmpeg_path,
             "-i", self.video_path,
             "-vf", filter_str,
+            "-map", "0:v",
+            "-map", "0:a",
             "-c:a", "copy",
             "-c:v", "h264_nvenc",
             "-preset", self.nvenc_preset,
@@ -594,7 +902,13 @@ class SubtitleAdder:
                 "message": "结果描述信息"
             }
         """
-        return self._run_single()
+        logger.info("开始执行字幕添加任务")
+        result = self._run_single()
+        if result["success"]:
+            logger.info(f"字幕添加成功：{result['output_path']}")
+        else:
+            logger.warning(f"字幕添加失败：{result['message']}")
+        return result
 
     @classmethod
     def run_batch(cls, file_list: List[dict]) -> List[dict]:
@@ -614,6 +928,8 @@ class SubtitleAdder:
                 - font_outline (str, optional): 描边颜色，默认 "black"
                 - position (str, optional): 位置，默认 "bottom"
                 - output_path (str, optional): 输出路径
+                - nvenc_preset (str, optional): NVENC 编码预设，默认 "p4"
+                - wrap_style (int, optional): 自动折行模式，默认 0
 
         Returns:
             list[dict]: 每个任务执行结果的字典列表，包含：
@@ -622,8 +938,12 @@ class SubtitleAdder:
                 - message: 结果描述
                 - input: 原始任务参数（便于追踪）
         """
+        total = len(file_list)
+        logger.info(f"开始批量字幕添加，共 {total} 个任务")
         results: List[dict] = []
-        for task in file_list:
+        for i, task in enumerate(file_list, 1):
+            video_path = task.get("video_path", "")
+            logger.info(f"[{i}/{total}] 处理：{video_path}")
             try:
                 adder = cls(
                     video_path=task["video_path"],
@@ -636,6 +956,7 @@ class SubtitleAdder:
                     position=task.get("position", "bottom"),
                     output_path=task.get("output_path"),
                     nvenc_preset=task.get("nvenc_preset", "p4"),
+                    wrap_style=task.get("wrap_style", 0),
                 )
                 result = adder.run()
                 result["input"] = {
@@ -653,4 +974,6 @@ class SubtitleAdder:
                         "subtitle_path": task.get("subtitle_path", ""),
                     },
                 })
+        success_count = sum(1 for r in results if r.get("success"))
+        logger.info(f"批量处理完成：成功 {success_count}/{total}")
         return results

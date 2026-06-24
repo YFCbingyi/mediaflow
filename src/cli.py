@@ -120,11 +120,13 @@ app = typer.Typer(
 def subtitle(
     video: str = typer.Argument(..., help="视频文件路径，支持 glob 通配符批量匹配"),
     subtitle_path: str = typer.Argument(..., help="字幕文件路径，支持 SRT/ASS/LRC 格式"),
-    mode: str = typer.Option("hard", "--mode", help="字幕模式：hard（硬字幕，嵌入画面）或 soft（软字幕，独立轨道）"),
+    mode: str = typer.Option("hard", "--mode", help="字幕模式：hard（硬字幕CPU，嵌入画面）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕，独立轨道）"),
     font_name: str = typer.Option("Microsoft YaHei", "--font-name", help="字体名称，默认微软雅黑"),
     font_size: int = typer.Option(24, "--font-size", help="字号，范围 1-200"),
     font_color: str = typer.Option("white", "--font-color", help="字体颜色，支持颜色名称（white/red/blue 等）或十六进制 #RRGGBB"),
     output: Optional[str] = typer.Option(None, "--output", "-o", help="输出文件路径，不指定时自动生成"),
+    nvenc_preset: str = typer.Option("p4", "--nvenc-preset", help="NVENC 编码预设 p1~p7（仅 hard-cuda 模式，p1最快p7质量最好）"),
+    wrap_style: int = typer.Option(0, "--wrap-style", help="字幕自动折行模式：0=智能折行，1=仅 \\N 换行，2=不折行，3=同0但折行宽度更大"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
 ):
     """给视频添加字幕。"""
@@ -147,6 +149,8 @@ def subtitle(
                 font_size=font_size,
                 font_color=font_color,
                 output_path=output,
+                nvenc_preset=nvenc_preset,
+                wrap_style=wrap_style,
             )
             result = adder.run()
         except Exception as e:
@@ -504,6 +508,7 @@ def auto_subtitle(
     # ── 输出控制 ──
     subtitle_mode: str = typer.Option("hard", "--subtitle-mode", "-sm", help="字幕模式：hard（硬字幕CPU）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕独立轨道）"),
     nvenc_preset: str = typer.Option("p4", "--nvenc-preset", help="NVENC 编码预设 p1~p7（仅 hard-cuda 模式，p1最快p7质量最好）"),
+    wrap_style: int = typer.Option(0, "--wrap-style", help="字幕自动折行模式：0=智能折行，1=仅 \\N 换行，2=不折行，3=同0但折行宽度更大"),
     font_name: Optional[str] = typer.Option(None, "--font-name", help="字幕字体名称（默认微软雅黑）"),
     font_size: Optional[int] = typer.Option(None, "--font-size", help="字幕字号（默认 24）"),
     font_color: Optional[str] = typer.Option(None, "--font-color", help="字幕颜色（默认 white）"),
@@ -572,6 +577,7 @@ def auto_subtitle(
                 output_dir=output,
                 target_language=target_lang,
                 subtitle_mode=subtitle_mode,
+                wrap_style=wrap_style,
                 # 音频预处理参数
                 denoise=denoise,
                 highpass=highpass,
