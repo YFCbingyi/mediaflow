@@ -4,12 +4,15 @@
 提供单次合成（run）和批量合成（run_batch）两种调用方式。
 """
 
+import logging
 import os
 import subprocess
 from typing import Any
 
 from src.core.ffmpeg_base import get_ffmpeg_path, FFmpegError
 from src.utils.file_helper import validate_file_exists, ensure_output_dir, get_output_path
+
+logger = logging.getLogger(__name__)
 
 
 def run(
@@ -69,6 +72,8 @@ def run(
         # ============================================================
         # 获取 FFmpeg 路径并构建命令
         # ============================================================
+        logger.info(f"开始音视频合成：音频={audio_path}，视频={video_path or '空白画布'}")
+        logger.debug(f"合成参数：offset={offset}, mute_original={mute_original}, format={output_format}")
         ffmpeg_path = get_ffmpeg_path()
 
         if has_video:
@@ -82,6 +87,8 @@ def run(
                 canvas_size, canvas_duration, final_output,
             )
 
+        logger.debug(f"FFmpeg 命令：{' '.join(cmd)}")
+
         # ============================================================
         # 执行 FFmpeg 命令
         # ============================================================
@@ -94,17 +101,21 @@ def run(
 
         if result.returncode != 0:
             error_msg = result.stderr.strip() or f"FFmpeg 返回非零退出码：{result.returncode}"
-            return {
+            res = {
                 "success": False,
                 "output_path": final_output,
                 "message": f"音视频合成失败：{error_msg}",
             }
+            logger.warning(res["message"])
+            return res
 
-        return {
+        res = {
             "success": True,
             "output_path": final_output,
             "message": "音视频合成成功",
         }
+        logger.info(res["message"])
+        return res
 
     except FileNotFoundError as e:
         return {"success": False, "output_path": "", "message": str(e)}

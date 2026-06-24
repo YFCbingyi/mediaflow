@@ -4,11 +4,14 @@
 """
 
 import atexit
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Callable, List, Optional
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -123,6 +126,7 @@ class BingTranslator:
             "Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
         }
 
+        logger.info(f"初始化 BingTranslator：目标语言={target_language.label}，线程数={thread_num}")
         self._init_session()
         self._init_thread_pool()
 
@@ -159,6 +163,8 @@ class BingTranslator:
 
         if not texts:
             return subtitle_chunk
+
+        logger.debug(f"翻译块大小：{len(texts)} 条")
 
         try:
             params = {
@@ -241,6 +247,7 @@ class BingTranslator:
         Returns:
             翻译后的文本列表
         """
+        logger.info(f"开始翻译 {len(texts)} 条文本")
         data_list = [
             SubtitleProcessData(index=i, original_text=text)
             for i, text in enumerate(texts, 1)
@@ -248,6 +255,7 @@ class BingTranslator:
         chunks = self._split_chunks(data_list)
         translated = self._parallel_translate(chunks)
         translated.sort(key=lambda x: x.index)
+        logger.info(f"翻译完成，共 {len(translated)} 条")
         return [data.translated_text for data in translated]
 
     def translate_srt(self, input_path: str, output_path: str) -> None:
@@ -265,6 +273,8 @@ class BingTranslator:
         """
         import re
         import json
+
+        logger.info(f"开始翻译 SRT 文件：{input_path} -> {output_path}")
 
         path = Path(input_path)
         content = path.read_text(encoding="utf-8")
@@ -306,6 +316,7 @@ class BingTranslator:
         """停止翻译器。"""
         if not self.is_running:
             return
+        logger.debug("停止翻译器")
         self.is_running = False
         if self.executor is not None:
             try:

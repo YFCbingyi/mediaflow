@@ -4,8 +4,11 @@
 主要用于字幕文件时间戳（SRT、ASS 格式）和 FFmpeg 时间参数的处理。
 """
 
+import logging
 import re
 from typing import Union
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -154,6 +157,7 @@ def parse_time_to_seconds(time_str: Union[str, int, float]) -> float:
         s = int(match.group("s"))
         return m * 60 + s
 
+    logger.warning(f"无法解析的时间格式：'{time_str}'")
     raise ValueError(
         f"无法解析的时间格式：'{time_str}'，请使用以下格式之一：\n"
         "  - HH:MM:SS.mmm（如 00:01:30.500）\n"
@@ -200,6 +204,7 @@ def seconds_to_srt_time(seconds: Union[int, float]) -> str:
         ValueError: 秒数为负数时抛出
     """
     if seconds < 0:
+        logger.warning(f"秒数为负数：{seconds}")
         raise ValueError(f"秒数不能为负数：{seconds}")
 
     total_ms = round(seconds * 1000)
@@ -227,6 +232,7 @@ def seconds_to_ass_time(seconds: Union[int, float]) -> str:
         ValueError: 秒数为负数时抛出
     """
     if seconds < 0:
+        logger.warning(f"秒数为负数：{seconds}")
         raise ValueError(f"秒数不能为负数：{seconds}")
 
     total_cs = round(seconds * 100)

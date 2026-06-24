@@ -3,9 +3,12 @@
 串联 提取音频 → ASR 识别 → 生成 SRT → [可选翻译] → 嵌入视频 完整流程。
 """
 
+import logging
 import os
 from pathlib import Path
 from typing import Callable, Optional
+
+logger = logging.getLogger(__name__)
 
 from src.modules.extract_audio import run as extract_audio
 from src.modules.asr import ASRManager
@@ -75,6 +78,10 @@ class AutoSubtitlePipeline:
         # V2.0: 计算类型
         compute_type: str = "float16",
     ):
+        logger.info(
+            f"初始化自动字幕流水线：视频={video_path}，ASR后端={asr_backend}，字幕模式={subtitle_mode}"
+        )
+
         # 校验视频文件
         validate_file_exists(video_path)
         ext = get_file_format(video_path)
@@ -213,6 +220,7 @@ class AutoSubtitlePipeline:
             # ================================================================
             # Stage 1: 提取音频
             # ================================================================
+            logger.info("Stage 1：开始提取音频")
             stage_callback("extract", 0, "开始提取音频...")
 
             temp_audio = self._temp_audio_path
@@ -229,6 +237,7 @@ class AutoSubtitlePipeline:
             if not extract_result["success"]:
                 raise RuntimeError(extract_result["message"])
 
+            logger.info("Stage 1：音频提取完成")
             stage_callback("extract", 100, "音频提取完成")
 
             # ================================================================
@@ -240,6 +249,7 @@ class AutoSubtitlePipeline:
             ])
 
             if need_preprocess:
+                logger.info(f"Stage 2：开始预处理音频（denoise={self.denoise}, normalize={self.normalize}, split_silence={self.split_silence}）")
                 stage_callback("preprocess", 0, "开始预处理音频...")
                 from src.modules.audio_preprocess import preprocess_audio
 
@@ -254,13 +264,16 @@ class AutoSubtitlePipeline:
                     split_silence=self.split_silence,
                 )
                 audio_for_asr = preprocessed_path
+                logger.info("Stage 2：音频预处理完成")
                 stage_callback("preprocess", 100, "音频预处理完成")
             else:
+                logger.info("Stage 2：无需预处理，跳过")
                 stage_callback("preprocess", 100, "无需预处理，跳过")
 
             # ================================================================
             # Stage 3: ASR 识别
             # ================================================================
+            logger.info(f"Stage 3：开始语音识别（后端={self.asr_backend}）")
             stage_callback("asr", 0, "开始语音识别...")
 
             def _asr_callback(progress: int, message: str) -> None:
@@ -281,6 +294,7 @@ class AutoSubtitlePipeline:
             )
             asr_data = manager.run(callback=_asr_callback)
 
+            logger.info("Stage 3：语音识别完成")
             stage_callback("asr", 100, "语音识别完成")
 
             # ================================================================
@@ -291,12 +305,14 @@ class AutoSubtitlePipeline:
             srt_path = self._output_srt_path
             asr_data.save(srt_path)
 
+            logger.info("Stage 4：字幕文件生成完成")
             stage_callback("srt", 100, "字幕文件生成完成")
 
             # ================================================================
             # Stage 5 (可选): 翻译字幕
             # ================================================================
             if self.target_language:
+                logger.info(f"Stage 5：开始翻译为{self.target_language}")
                 stage_callback("translate", 0, f"开始翻译为{self.target_language}...")
 
                 lang = TargetLanguage.from_label(self.target_language)
@@ -304,11 +320,13 @@ class AutoSubtitlePipeline:
                 translator.translate_srt(srt_path, srt_path)
                 translator.stop()
 
+                logger.info(f"Stage 5：翻译为{self.target_language}完成")
                 stage_callback("translate", 100, f"翻译为{self.target_language}完成")
 
             # ================================================================
             # Stage 6: 嵌入字幕
             # ================================================================
+            logger.info("Stage 6：开始嵌入字幕")
             stage_callback("embed", 0, "开始嵌入字幕...")
 
             style_kwargs = {}
@@ -331,6 +349,7 @@ class AutoSubtitlePipeline:
             if not embed_result["success"]:
                 raise RuntimeError(embed_result["message"])
 
+            logger.info("Stage 6：字幕嵌入完成")
             stage_callback("embed", 100, "字幕嵌入完成")
 
             return {
@@ -338,6 +357,10 @@ class AutoSubtitlePipeline:
                 "srt": srt_path,
             }
 
+        except Exception as e:
+            logger.warning(f"流水线执行异常：{e}", exc_info=True)
+            raise
         finally:
             # 清理临时文件
+            logger.debug("清理临时文件")
             self._cleanup_temp()

@@ -3,10 +3,10 @@
 提供图形化界面，集成所有功能模块。
 """
 
+import logging
 import os
 import queue
 import threading
-import logging
 from datetime import datetime
 
 import gradio as gr
@@ -21,6 +21,7 @@ from src.modules.video_convert import run as convert_run
 from src.modules.audio_convert import AudioConverter
 from src.modules.audio_merge import run as merge_run
 from src.modules.lyric import run as lyric_run
+from src.utils.logger import setup_logging
 
 logger = logging.getLogger("mediaflow")
 
@@ -451,7 +452,7 @@ def build_auto_subtitle_tab(lang="zh"):
             add_t(device, label="device")
             font_name = gr.Textbox(label=_("font", lang), value="Microsoft YaHei")
             add_t(font_name, label="font")
-            font_size = gr.Number(label=_("font_size", lang), value=24, minimum=1, maximum=200)
+            font_size = gr.Number(label=_("font_size", lang), value=60, minimum=1, maximum=200)
             add_t(font_size, label="font_size")
             font_color = gr.Textbox(label=_("font_color", lang), value="white")
             add_t(font_color, label="font_color")
@@ -578,7 +579,7 @@ def build_auto_subtitle_tab(lang="zh"):
 
             subtitle_style = {
                 "font_name": fname,
-                "font_size": int(fsize) if fsize else 24,
+                "font_size": int(fsize) if fsize else 60,
                 "font_color": fcolor,
                 "nvenc_preset": nv_preset or "p4",
             }
@@ -781,7 +782,7 @@ def build_subtitle_tab(lang="zh"):
             ])
             font_name = gr.Textbox(label=_("font", lang), value="Microsoft YaHei")
             add_t(font_name, label="font")
-            font_size = gr.Number(label=_("font_size", lang), value=24, minimum=1, maximum=200)
+            font_size = gr.Number(label=_("font_size", lang), value=60, minimum=1, maximum=200)
             add_t(font_size, label="font_size")
             font_color = gr.Textbox(label=_("font_color", lang), value="white")
             add_t(font_color, label="font_color")
@@ -822,7 +823,7 @@ def build_subtitle_tab(lang="zh"):
                 mode=mode_val,
                 output_path=output_path,
                 font_name=fname,
-                font_size=int(fsize) if fsize else 24,
+                font_size=int(fsize) if fsize else 60,
                 font_color=fcolor,
             )
             progress(0.5, "正在处理...")
@@ -836,7 +837,7 @@ def build_subtitle_tab(lang="zh"):
                     mode=mode_val,
                     output_path=output_path,
                     font_name=fname,
-                    font_size=int(fsize) if fsize else 24,
+                    font_size=int(fsize) if fsize else 60,
                     font_color=fcolor,
                 )
                 return adder.run()

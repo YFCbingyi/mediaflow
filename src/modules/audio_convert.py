@@ -4,6 +4,7 @@
 提供无损/有损模式切换，支持自定义采样率、比特率、声道数。
 """
 
+import logging
 import os
 import subprocess
 from typing import Callable, Dict, List, Optional
@@ -17,6 +18,8 @@ from src.utils.file_helper import (
     validate_file_format,
 )
 from src.utils.config import config
+
+logger = logging.getLogger(__name__)
 
 # 支持的音频目标格式
 AUDIO_TARGET_FORMATS: set = {"mp3", "wav", "flac", "m4a", "ogg", "aac"}
@@ -177,8 +180,11 @@ class AudioConverter:
             bitrate=bitrate,
             channels=channels,
         )
+        logger.debug(f"FFmpeg 命令：{' '.join(cmd)}")
 
         # 执行转换
+        logger.info(f"开始转换音频：{audio_path} -> {target_format}")
+        logger.debug(f"转换参数：lossless={lossless}, sample_rate={sample_rate}, bitrate={bitrate}, channels={channels}")
         try:
             result = subprocess.run(
                 cmd,
@@ -190,15 +196,18 @@ class AudioConverter:
 
             if result.returncode != 0:
                 error_msg = result.stderr.strip() or "未知错误"
+                logger.warning(f"转换失败：{error_msg}")
                 raise AudioConvertError(
                     f"音频转换失败：{error_msg}"
                 )
 
+            msg = f"转换成功：{os.path.basename(audio_path)} → {os.path.basename(output_path)}"
+            logger.info(msg)
             return {
                 "success": True,
                 "output_path": os.path.abspath(output_path),
                 "format": target_format,
-                "message": f"转换成功：{os.path.basename(audio_path)} → {os.path.basename(output_path)}",
+                "message": msg,
             }
 
         except subprocess.TimeoutExpired:
@@ -234,6 +243,7 @@ class AudioConverter:
         """
         results = []
         total = len(file_list)
+        logger.info(f"批量转换音频，共 {total} 个文件")
 
         for index, audio_path in enumerate(file_list, start=1):
             if progress_callback:

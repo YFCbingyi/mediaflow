@@ -29,6 +29,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import shutil
@@ -50,6 +51,8 @@ except ImportError:
     raise ImportError("请安装 requests 库: pip install requests")
 
 from src.utils.file_helper import validate_file_exists
+
+logger = logging.getLogger(__name__)
 
 
 # ==============================================================================
@@ -131,6 +134,7 @@ class ASRData:
 
     def to_txt(self, save_path: Optional[str] = None) -> str:
         """转换为纯文本格式（每行一条字幕文本）。"""
+        logger.debug("导出 TXT 格式字幕")
         text = "\n".join(seg.text for seg in self.segments)
         if save_path:
             Path(save_path).parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +144,7 @@ class ASRData:
 
     def to_srt(self, save_path: Optional[str] = None) -> str:
         """转换为 SRT 字幕格式。"""
+        logger.debug("导出 SRT 格式字幕")
         lines = []
         for n, seg in enumerate(self.segments, 1):
             text = seg.text
@@ -155,6 +160,7 @@ class ASRData:
 
     def to_json(self, save_path: Optional[str] = None) -> dict:
         """转换为 JSON 格式。"""
+        logger.debug("导出 JSON 格式字幕")
         result = {}
         for i, seg in enumerate(self.segments, 1):
             result[str(i)] = {
@@ -171,6 +177,7 @@ class ASRData:
 
     def to_ass(self, save_path: Optional[str] = None) -> str:
         """转换为 ASS 字幕格式。"""
+        logger.debug("导出 ASS 格式字幕")
         style = (
             "[V4+ Styles]\n"
             "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,"
@@ -211,6 +218,7 @@ class ASRData:
         支持：.srt → to_srt(), .txt → to_txt(),
               .json → to_json(), .ass → to_ass()
         """
+        logger.info(f"保存 ASR 结果：{save_path}")
         ext = save_path.rsplit(".", 1)[-1].lower()
         if ext == "srt":
             self.to_srt(save_path)
@@ -451,14 +459,19 @@ class BcutASR:
         if callback is None:
             callback = lambda p, m: None
 
+        logger.info("BcutASR 开始识别")
+
         try:
             callback(10, "正在上传音频...")
+            logger.debug("BcutASR 上传音频")
             self._upload()
 
             callback(30, "正在创建识别任务...")
+            logger.debug("BcutASR 创建识别任务")
             self._create_task()
 
             callback(50, "正在识别中...")
+            logger.debug("BcutASR 等待识别结果")
             # 等待一小段时间确保服务端任务已就绪
             time.sleep(2)
             for _ in range(timeout):
@@ -470,15 +483,19 @@ class BcutASR:
                 raise RuntimeError("必剪语音识别超时")
 
             callback(90, "正在处理结果...")
+            logger.debug("BcutASR 处理识别结果")
             resp_data = json.loads(result["result"])
             segments = self._make_segments(resp_data)
 
             callback(100, "识别完成")
+            logger.info("BcutASR 识别完成")
             return ASRData(segments)
 
         except requests.exceptions.RequestException as e:
+            logger.warning(f"BcutASR API 调用失败：{e}")
             raise RuntimeError(f"必剪 API 调用失败：{e}")
         except Exception as e:
+            logger.warning(f"BcutASR 识别异常：{e}")
             callback(-1, f"错误：{str(e)}")
             raise
 
@@ -834,14 +851,19 @@ class JianYingASR:
         if callback is None:
             callback = lambda p, m: None
 
+        logger.info("JianYingASR 开始识别")
+
         try:
             callback(10, "正在获取上传凭证...")
+            logger.debug("JianYingASR 上传音频")
             self._upload()
 
             callback(40, "正在提交识别任务...")
+            logger.debug("JianYingASR 提交识别任务")
             query_id = self._submit()
 
             callback(60, "正在识别中...")
+            logger.debug("JianYingASR 等待识别结果")
             for _ in range(timeout):
                 result = self._query(query_id)
                 if result["data"].get("status") == 1:
@@ -851,14 +873,18 @@ class JianYingASR:
                 raise RuntimeError("剪映语音识别超时")
 
             callback(90, "正在处理结果...")
+            logger.debug("JianYingASR 处理识别结果")
             segments = self._make_segments(result)
 
             callback(100, "识别完成")
+            logger.info("JianYingASR 识别完成")
             return ASRData(segments)
 
         except requests.exceptions.RequestException as e:
+            logger.warning(f"JianYingASR API 调用失败：{e}")
             raise RuntimeError(f"剪映 API 调用失败：{e}")
         except Exception as e:
+            logger.warning(f"JianYingASR 识别异常：{e}")
             callback(-1, f"错误：{str(e)}")
             raise
 
@@ -963,7 +989,7 @@ class WhisperCppASR:
     """
 
     def __init__(self, audio_input: Union[str, bytes],
-                 language: str = "zh",
+                 language: str = "auto",
                  whisper_cpp_path: Optional[str] = None,
                  whisper_model: Optional[str] = None):
         self.audio_input = audio_input
@@ -1034,6 +1060,9 @@ class WhisperCppASR:
         if callback is None:
             callback = lambda p, m: None
 
+        logger.info("WhisperCppASR 开始识别")
+        logger.debug(f"WhisperCppASR 参数：模型={self.model_path}, 语言={self.language}")
+
         is_const_me = os.name == "nt"
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1052,9 +1081,11 @@ class WhisperCppASR:
 
                 # 构建命令
                 cmd = self._build_command(wav_path, srt_path, is_const_me)
+                logger.debug(f"WhisperCppASR 命令：{' '.join(cmd)}")
 
                 # 获取音频时长
                 total_duration = _get_audio_duration(str(wav_path))
+                logger.debug(f"WhisperCppASR 音频时长：{total_duration}s")
 
                 callback(5, "正在启动 whisper-cpp...")
 
@@ -1113,9 +1144,11 @@ class WhisperCppASR:
                 segments = self._parse_segments(srt_content)
 
                 callback(100, "识别完成")
+                logger.info("WhisperCppASR 识别完成")
                 return ASRData(segments)
 
             except Exception as e:
+                logger.warning(f"WhisperCppASR 识别异常：{e}")
                 if self._process and self._process.poll() is None:
                     self._process.terminate()
                     try:
@@ -1246,6 +1279,9 @@ class WhisperPythonASR:
         if callback is None:
             callback = lambda p, m: None
 
+        logger.info("WhisperPythonASR 开始识别")
+        logger.debug(f"WhisperPythonASR 参数：模型={self.model_name}, 语言={self.language}, 设备={self.device}")
+
         try:
             import whisper
         except ImportError:
@@ -1256,6 +1292,7 @@ class WhisperPythonASR:
 
         callback(5, "正在加载 Whisper 模型...")
         self._load_model()
+        logger.debug(f"WhisperPythonASR 模型加载完成，使用 {'faster-whisper' if self._using_faster else 'openai-whisper'} 引擎")
 
         # 准备音频路径
         if isinstance(self.audio_input, str):
@@ -1284,6 +1321,7 @@ class WhisperPythonASR:
             if self._using_faster:
                 # faster-whisper API：transcribe() 返回 (segments_generator, info)
                 transcribe_kwargs["vad_filter"] = self.vad_filter
+                logger.debug("WhisperPythonASR 使用 faster-whisper 引擎进行转写")
                 segments_gen, info = self._model.transcribe(
                     audio_path, **transcribe_kwargs
                 )
@@ -1301,10 +1339,12 @@ class WhisperPythonASR:
                     segments.append(ASRDataSeg(text, start_ms, end_ms))
 
                 callback(100, "识别完成")
+                logger.info("WhisperPythonASR 识别完成（faster-whisper）")
                 return ASRData(segments)
             else:
                 # openai-whisper API：transcribe() 返回 dict
                 transcribe_kwargs["word_timestamps"] = True
+                logger.debug("WhisperPythonASR 使用 openai-whisper 引擎进行转写")
                 result = self._model.transcribe(audio_path, **transcribe_kwargs)
 
                 callback(80, f"检测到语言：{result.get('language', 'unknown')}，正在生成字幕...")
@@ -1319,6 +1359,7 @@ class WhisperPythonASR:
                     segments.append(ASRDataSeg(text, start_ms, end_ms))
 
                 callback(100, "识别完成")
+                logger.info("WhisperPythonASR 识别完成（openai-whisper）")
                 return ASRData(segments)
 
         finally:
@@ -1361,6 +1402,7 @@ class ASRManager:
             )
         validate_file_exists(audio_input)
 
+        logger.debug(f"ASRManager 初始化：后端={backend}，音频={audio_input}")
         cls = self.BACKENDS[backend]
         self._backend: Union[BcutASR, JianYingASR, WhisperCppASR] = cls(
             audio_input, **kwargs
@@ -1378,6 +1420,7 @@ class ASRManager:
         Returns:
             ASRData: 识别结果
         """
+        logger.debug(f"ASRManager 开始运行：{self.backend_name}")
         return self._backend.run(callback=callback, timeout=timeout)
 
     @classmethod
@@ -1398,8 +1441,11 @@ class ASRManager:
         results = {}
         total = len(file_list)
 
+        logger.info(f"ASRManager 批量处理开始，共 {total} 个文件，后端={backend}")
+
         for idx, filepath in enumerate(file_list, 1):
             try:
+                logger.info(f"批量处理 [{idx}/{total}]：{filepath}")
                 manager = cls(filepath, backend=backend, **kwargs)
                 asr_data = manager.run()
 
@@ -1407,7 +1453,9 @@ class ASRManager:
                     callback(idx, total, filepath, asr_data)
 
                 results[filepath] = asr_data
+                logger.info(f"批量处理 [{idx}/{total}] 完成")
             except Exception as e:
+                logger.warning(f"批量处理 [{idx}/{total}] 失败：{filepath}，错误：{e}")
                 if callback:
                     callback(idx, total, filepath, e)
                 raise

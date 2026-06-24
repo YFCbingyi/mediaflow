@@ -4,10 +4,13 @@
 """
 
 import glob as _glob
+import logging
 import os
 from typing import List
 
 from src.utils.config import config
+
+logger = logging.getLogger(__name__)
 
 
 def validate_file_exists(filepath: str) -> bool:
@@ -23,8 +26,10 @@ def validate_file_exists(filepath: str) -> bool:
         FileNotFoundError: 文件不存在时抛出包含路径的中文异常
     """
     if not os.path.exists(filepath):
+        logger.debug(f"文件不存在：{filepath}")
         raise FileNotFoundError(f"文件不存在，请检查路径是否正确：{filepath}")
     if not os.path.isfile(filepath):
+        logger.debug(f"路径不是有效文件：{filepath}")
         raise FileNotFoundError(f"路径不是有效的文件：{filepath}")
     return True
 
@@ -51,9 +56,11 @@ def validate_file_format(filepath: str, allowed_formats: set | None = None) -> b
 
     if ext not in allowed_formats:
         supported_list = ", ".join(sorted(allowed_formats))
+        logger.warning(f"不支持的文件格式：.{ext}，允许的格式：{supported_list}")
         raise ValueError(
             f"不支持的文件格式：.{ext}，当前仅支持以下格式：{supported_list}"
         )
+    logger.debug(f"文件格式校验通过：.{ext}")
     return True
 
 
@@ -80,8 +87,10 @@ def get_files_by_glob(pattern: str) -> List[str]:
     files = [f for f in files if os.path.isfile(f)]
 
     if not files:
+        logger.debug(f"glob 模式未匹配到任何文件：{pattern}")
         raise FileNotFoundError(f"未找到匹配的文件，请检查模式是否正确：{pattern}")
 
+    logger.debug(f"glob 模式 '{pattern}' 匹配到 {len(files)} 个文件")
     return sorted(files)
 
 
@@ -109,6 +118,7 @@ def ensure_output_dir(filepath: str, output_dir: str | None = None) -> str:
         out_dir = os.path.join(source_dir, config.default_output_dir_name)
 
     os.makedirs(out_dir, exist_ok=True)
+    logger.debug(f"输出目录已确认：{out_dir}")
     return out_dir
 
 

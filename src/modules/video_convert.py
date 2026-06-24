@@ -4,6 +4,7 @@
 内置 3 套预设模板（short_video / hd / economy），支持自定义分辨率、帧率、码率参数。
 """
 
+import logging
 import os
 import subprocess
 from typing import Dict, List, Optional
@@ -16,6 +17,8 @@ from src.utils.file_helper import (
     get_output_path,
     validate_file_exists,
 )
+
+logger = logging.getLogger(__name__)
 
 # 本模块支持的转换格式
 SUPPORTED_SOURCE_FORMATS: set = {"mp4", "mov", "mkv", "flv", "avi", "webm"}
@@ -94,6 +97,7 @@ def _check_libx265_support(ffmpeg_path: str) -> bool:
         _libx265_available = "libx265" in result.stdout
     except (subprocess.TimeoutExpired, OSError):
         _libx265_available = False
+    logger.debug(f"libx265 编码器可用性检测结果：{_libx265_available}")
     return _libx265_available
 
 
@@ -247,7 +251,11 @@ def run(
             bitrate=effective_bitrate,
         )
 
+        logger.debug(f"FFmpeg 命令：{' '.join(cmd)}")
+
         # ---- 8. 执行转换 ----
+        logger.info(f"开始转换视频：{video_path} -> {target_format}")
+        logger.debug(f"转换参数：preset={preset}, resolution={effective_resolution}, bitrate={effective_bitrate}")
         proc = subprocess.run(
             cmd,
             stdout=subprocess.PIPE,
@@ -258,19 +266,23 @@ def run(
 
         if proc.returncode != 0:
             error_detail = proc.stderr.strip() or f"FFmpeg 退出码：{proc.returncode}"
-            return {
+            result = {
                 "success": False,
                 "output_path": resolved_output,
                 "format": target_format,
                 "message": f"视频转换失败：{error_detail}",
             }
+            logger.warning(result["message"])
+            return result
 
-        return {
+        result = {
             "success": True,
             "output_path": resolved_output,
             "format": target_format,
             "message": f"视频转换成功：{os.path.basename(video_path)} -> {os.path.basename(resolved_output)}",
         }
+        logger.info(result["message"])
+        return result
 
     except FileNotFoundError:
         return {

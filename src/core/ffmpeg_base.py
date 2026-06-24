@@ -4,10 +4,13 @@
 支持 Windows（.exe 后缀检测）、macOS、Linux 三大平台。
 """
 
+import logging
 import os
 import platform
 import shutil
 import subprocess
+
+logger = logging.getLogger(__name__)
 
 
 class FFmpegError(RuntimeError):
@@ -51,12 +54,15 @@ def get_ffmpeg_path() -> str:
     ffmpeg_path = shutil.which(ffmpeg_name)
 
     if ffmpeg_path is None:
+        logger.warning("未在系统 PATH 中找到 FFmpeg 可执行文件")
         raise FFmpegError(
             "未找到 FFmpeg，请确保已安装 FFmpeg 并将其所在目录添加到系统环境变量 PATH 中。\n"
             "下载地址：https://ffmpeg.org/download.html"
         )
 
-    return os.path.abspath(ffmpeg_path)
+    ffmpeg_path = os.path.abspath(ffmpeg_path)
+    logger.debug(f"FFmpeg 路径已检测：{ffmpeg_path}")
+    return ffmpeg_path
 
 
 def get_ffprobe_path() -> str:
@@ -75,12 +81,15 @@ def get_ffprobe_path() -> str:
     ffprobe_path = shutil.which(ffprobe_name)
 
     if ffprobe_path is None:
+        logger.warning("未在系统 PATH 中找到 FFprobe 可执行文件")
         raise FFmpegError(
             "未找到 FFprobe，请确保已安装 FFmpeg（包含 ffprobe）并将其所在目录添加到系统环境变量 PATH 中。\n"
             "下载地址：https://ffmpeg.org/download.html"
         )
 
-    return os.path.abspath(ffprobe_path)
+    ffprobe_path = os.path.abspath(ffprobe_path)
+    logger.debug(f"FFprobe 路径已检测：{ffprobe_path}")
+    return ffprobe_path
 
 
 def check_ffmpeg() -> bool:
@@ -100,6 +109,8 @@ def check_ffmpeg() -> bool:
             stderr=subprocess.PIPE,
             timeout=10,
         )
+        if result.returncode == 0:
+            logger.debug("FFmpeg 可用性检查通过")
         return result.returncode == 0
     except (FFmpegError, FileNotFoundError, subprocess.TimeoutExpired):
         return False
@@ -124,6 +135,8 @@ def check_ffprobe() -> bool:
             stderr=subprocess.PIPE,
             timeout=10,
         )
+        if result.returncode == 0:
+            logger.debug("FFprobe 可用性检查通过")
         return result.returncode == 0
     except (FFmpegError, FileNotFoundError, subprocess.TimeoutExpired):
         return False
@@ -150,7 +163,9 @@ def get_ffmpeg_version() -> str:
             text=True, encoding="utf-8", errors="replace",
         )
         if result.returncode == 0:
-            return result.stdout.split("\n")[0].strip()
+            version = result.stdout.split("\n")[0].strip()
+            logger.debug(f"FFmpeg 版本：{version}")
+            return version
         raise FFmpegError(f"FFmpeg 返回非零退出码：{result.returncode}")
     except subprocess.TimeoutExpired as e:
         raise FFmpegError("FFmpeg 版本检测超时", original_error=e)

@@ -3,6 +3,7 @@
 提供基于时间戳的视频片段精准截取功能，支持无损剪辑和重新编码两种模式。
 """
 
+import logging
 import os
 import subprocess
 from typing import List, Optional, Union
@@ -11,6 +12,8 @@ from src.core.ffmpeg_base import get_ffmpeg_path, get_ffprobe_path, FFmpegError
 from src.utils.config import config
 from src.utils.file_helper import ensure_output_dir, validate_file_exists
 from src.utils.time_parser import parse_time_to_seconds
+
+logger = logging.getLogger(__name__)
 
 
 def get_duration(video_path: str) -> float:
@@ -59,6 +62,7 @@ def get_duration(video_path: str) -> float:
     if duration < 0:
         raise FFmpegError(f"视频时长无效（负数）：{duration}")
 
+    logger.debug(f"视频时长：{duration} 秒")
     return duration
 
 
@@ -182,6 +186,8 @@ def run(
             output_path,
         ]
 
+    logger.debug(f"FFmpeg 命令：{' '.join(cmd)}")
+
     # ============================================================
     # 8. 执行 ffmpeg 命令
     # ============================================================
@@ -209,19 +215,23 @@ def run(
         }
 
     if proc_result.returncode != 0:
-        return {
+        result = {
             "success": False,
             "output_path": output_path,
             "duration": end_sec - start_sec,
             "message": f"视频截取失败：{proc_result.stderr.strip()}",
         }
+        logger.warning(result["message"])
+        return result
 
-    return {
+    result = {
         "success": True,
         "output_path": os.path.abspath(output_path),
         "duration": end_sec - start_sec,
         "message": "视频截取成功",
     }
+    logger.info(result["message"])
+    return result
 
 
 def run_batch(
@@ -245,6 +255,7 @@ def run_batch(
         List[dict]: 每个视频截取结果的字典列表，按输入顺序排列
     """
     results: List[dict] = []
+    logger.info(f"批量截取视频，共 {len(file_list)} 个文件")
     for video_path in file_list:
         try:
             result = run(

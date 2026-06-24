@@ -105,7 +105,7 @@ python -m src.cli webui
 | `--keep-temp` | bool | `False` | 保留中间临时音频文件 |
 | `--word-timestamp` / `-w` | bool | `False` | 启用词级时间戳（仅 bcut / jianying 后端） |
 | `--font-name` | str | `Microsoft YaHei` | 字幕字体名称 |
-| `--font-size` | int | `24` | 字幕字号 |
+| `--font-size` | int | `60` | 字幕字号 |
 | `--font-color` | str | `white` | 字幕颜色 |
 | `--target-lang` / `-t` | str | 无 | 翻译目标语言，如：英语 / 日语 / 韩语（不指定则不翻译） |
 | `--subtitle-mode` / `-sm` | str | `hard` | 字幕模式：hard（硬字幕CPU）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕独立轨道） |

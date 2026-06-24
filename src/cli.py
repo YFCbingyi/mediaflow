@@ -20,6 +20,7 @@ from typing import List, Optional
 import typer
 
 from src.utils.file_helper import get_files_by_glob
+from src.utils.logger import setup_logging
 
 # ============================================================
 # 日志配置
@@ -27,19 +28,7 @@ from src.utils.file_helper import get_files_by_glob
 
 logger = logging.getLogger("mediaflow")
 
-
-def setup_logging(verbose: bool = False) -> None:
-    """配置日志输出。
-
-    Args:
-        verbose: 是否开启详细日志（DEBUG 级别）
-    """
-    level = logging.DEBUG if verbose else logging.INFO
-    logging.basicConfig(
-        level=level,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-        datefmt="%H:%M:%S",
-    )
+# setup_logging 已从 src.utils.logger 导入
 
 
 # ============================================================
@@ -122,7 +111,7 @@ def subtitle(
     subtitle_path: str = typer.Argument(..., help="字幕文件路径，支持 SRT/ASS/LRC 格式"),
     mode: str = typer.Option("hard", "--mode", help="字幕模式：hard（硬字幕CPU，嵌入画面）/ hard-cuda（硬字幕GPU加速）/ soft（软字幕，独立轨道）"),
     font_name: str = typer.Option("Microsoft YaHei", "--font-name", help="字体名称，默认微软雅黑"),
-    font_size: int = typer.Option(24, "--font-size", help="字号，范围 1-200"),
+    font_size: int = typer.Option(60, "--font-size", help="字号，范围 1-200"),
     font_color: str = typer.Option("white", "--font-color", help="字体颜色，支持颜色名称（white/red/blue 等）或十六进制 #RRGGBB"),
     output: Optional[str] = typer.Option(None, "--output", "-o", help="输出文件路径，不指定时自动生成"),
     nvenc_preset: str = typer.Option("p4", "--nvenc-preset", help="NVENC 编码预设 p1~p7（仅 hard-cuda 模式，p1最快p7质量最好）"),
@@ -492,7 +481,57 @@ def asr(
 
 
 # ============================================================
-# 9. auto-subtitle - 自动字幕流水线
+# 9. translate - 字幕翻译
+# ============================================================
+
+@app.command(help="翻译 SRT 字幕文件，生成双语字幕（原文+译文），无需 API 密钥")
+def translate(
+    subtitle: str = typer.Argument(..., help="SRT 字幕文件路径，支持 glob 通配符批量匹配"),
+    target: str = typer.Option("简体中文", "--target", "-t", help="目标语言，如：英语/日语/韩语/简体中文/繁体中文"),
+    output: Optional[str] = typer.Option(None, "--output", "-o", help="输出目录，不指定时在原文件旁生成"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
+):
+    """翻译 SRT 字幕文件，生成双语字幕。"""
+    setup_logging(verbose)
+    from src.modules.translator import BingTranslator, TargetLanguage
+
+    lang = TargetLanguage.from_label(target)
+    if lang is None:
+        supported = ", ".join(TargetLanguage.labels())
+        logger.error(f"不支持的目标语言：{target}，可选：{supported}")
+        raise typer.Exit(code=1)
+
+    files = _resolve_files(subtitle)
+    total = len(files)
+    logger.info(f"找到 {total} 个字幕文件")
+
+    all_success = True
+    for i, srt_path in enumerate(files, 1):
+        _print_progress(i, total, srt_path)
+        try:
+            # 确定输出路径
+            if output:
+                out_dir = os.path.abspath(output)
+                os.makedirs(out_dir, exist_ok=True)
+                out_path = os.path.join(out_dir, os.path.basename(srt_path))
+            else:
+                stem, _ = os.path.splitext(srt_path)
+                out_path = f"{stem}.bilingual.srt"
+
+            translator = BingTranslator(target_language=lang)
+            translator.translate_srt(srt_path, out_path)
+            translator.stop()
+            logger.info(f"翻译完成 -> {out_path}")
+        except Exception as e:
+            logger.error(f"翻译失败：{e}")
+            all_success = False
+
+    if not all_success:
+        raise typer.Exit(code=1)
+
+
+# ============================================================
+# 10. auto-subtitle - 自动字幕流水线
 # ============================================================
 
 @app.command(help="一键视频自动加字幕：提取音频 → 语音识别 → 生成 SRT → 硬字幕嵌入")
@@ -510,7 +549,7 @@ def auto_subtitle(
     nvenc_preset: str = typer.Option("p4", "--nvenc-preset", help="NVENC 编码预设 p1~p7（仅 hard-cuda 模式，p1最快p7质量最好）"),
     wrap_style: int = typer.Option(0, "--wrap-style", help="字幕自动折行模式：0=智能折行，1=仅 \\N 换行，2=不折行，3=同0但折行宽度更大"),
     font_name: Optional[str] = typer.Option(None, "--font-name", help="字幕字体名称（默认微软雅黑）"),
-    font_size: Optional[int] = typer.Option(None, "--font-size", help="字幕字号（默认 24）"),
+    font_size: Optional[int] = typer.Option(None, "--font-size", help="字幕字号（默认 60）"),
     font_color: Optional[str] = typer.Option(None, "--font-color", help="字幕颜色（默认 white）"),
     keep_temp: bool = typer.Option(False, "--keep-temp", help="保留中间临时音频文件"),
 

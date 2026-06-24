@@ -5,8 +5,11 @@
   加载 → 单声道 + 重采样(16kHz) → (降噪) → (音量标准化) → (静音分割) → 导出 WAV
 """
 
+import logging
 import os
 import subprocess
+
+logger = logging.getLogger(__name__)
 
 from pydub import AudioSegment
 from pydub.silence import split_on_silence
@@ -51,6 +54,9 @@ def preprocess_audio(
         ValueError: 输入文件格式不支持或参数无效时抛出
         RuntimeError: FFmpeg 处理失败或 pydub 处理失败时抛出
     """
+    logger.info(f"开始预处理音频：{input_path}")
+    logger.debug(f"预处理参数：denoise={denoise}, normalize={normalize}, split_silence={split_silence}")
+
     # ================================================================
     # 1. 输入校验
     # ================================================================
@@ -88,6 +94,7 @@ def preprocess_audio(
     # ================================================================
     # 3. 加载音频/视频文件
     # ================================================================
+    logger.debug("正在加载音频文件...")
     try:
         audio = AudioSegment.from_file(input_path)
     except Exception as e:
@@ -96,12 +103,14 @@ def preprocess_audio(
     # ================================================================
     # 4. 单声道 + 重采样 16kHz
     # ================================================================
+    logger.debug("转换声道为单声道并重采样至 16kHz")
     audio = audio.set_channels(1).set_frame_rate(16000)
 
     # ================================================================
     # 5. [可选] 降噪 - highpass + lowpass 滤波
     # ================================================================
     if denoise:
+        logger.debug(f"应用降噪：highpass={highpass}Hz, lowpass={lowpass}Hz")
         audio = _apply_ffmpeg_filter(
             audio, out_dir, output_path,
             "降噪",
@@ -112,6 +121,7 @@ def preprocess_audio(
     # 6. [可选] 音量标准化 - loudnorm
     # ================================================================
     if normalize:
+        logger.debug("应用音量标准化（loudnorm）")
         audio = _apply_ffmpeg_filter(
             audio, out_dir, output_path,
             "音量标准化",
@@ -122,6 +132,7 @@ def preprocess_audio(
     # 7. [可选] 静音分割 - 取最长片段
     # ================================================================
     if split_silence:
+        logger.debug("执行静音分割")
         try:
             segments = split_on_silence(
                 audio,
@@ -141,11 +152,13 @@ def preprocess_audio(
     # ================================================================
     # 8. 导出 WAV
     # ================================================================
+    logger.debug("导出 WAV 文件...")
     try:
         audio.export(output_path, format="wav")
     except Exception as e:
         raise RuntimeError(f"导出 WAV 文件失败：{e}")
 
+    logger.info(f"预处理完成：{output_path}")
     return os.path.abspath(output_path)
 
 
@@ -177,6 +190,8 @@ def _apply_ffmpeg_filter(
     basename = os.path.basename(output_name)
     temp_input = os.path.join(temp_dir, f"__temp_{step_name}_input_{basename}")
     temp_output = os.path.join(temp_dir, f"__temp_{step_name}_output_{basename}")
+
+    logger.debug(f"{step_name}：滤镜参数 -af {filter_str}")
 
     try:
         # 导出当前音频到临时文件

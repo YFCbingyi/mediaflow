@@ -20,9 +20,10 @@ from src.utils.file_helper import (
     get_file_format,
     ensure_output_dir,
 )
+from src.utils.logger import get_logger
 from src.utils.time_parser import parse_time_to_seconds, seconds_to_srt_time, seconds_to_ass_time
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # ============================================================
 # 常量定义
@@ -417,7 +418,7 @@ def _srt_to_ass(
     return ass_path
 
 
-def _append_srt_events_to_ass(ass_file, srt_path: str, font_size: int = 24, video_width: int = 0) -> None:
+def _append_srt_events_to_ass(ass_file, srt_path: str, font_size: int = 60, video_width: int = 0) -> None:
     """解析 SRT 文件并将字幕事件写入已打开的 ASS 文件。
 
     Args:
@@ -485,7 +486,7 @@ def _append_srt_events_to_ass(ass_file, srt_path: str, font_size: int = 24, vide
             # 转义 ASS 特殊字符
             text = text.replace("{", "\\{").replace("}", "\\}")
 
-            print(f"[ASS 折行] {start_ass} --> {end_ass} | {text}")
+            logger.debug(f"[ASS 折行] {start_ass} --> {end_ass} | {text}")
 
             ass_file.write(f"Dialogue: 0,{start_ass},{end_ass},Default,,0,0,0,,{text}\n")
         else:
@@ -546,7 +547,7 @@ class SubtitleAdder:
         subtitle_path: str,
         mode: str = "hard",
         font_name: str = "Microsoft YaHei",
-        font_size: int = 24,
+        font_size: int = 60,
         font_color: str = "white",
         font_outline: str = "black",
         position: str = "bottom",
@@ -561,7 +562,7 @@ class SubtitleAdder:
             subtitle_path: 字幕文件路径（支持 SRT/ASS/LRC 格式）
             mode: 字幕模式，"hard"（硬字幕CPU）、"hard-cuda"（硬字幕GPU加速）或 "soft"（软字幕），默认 "hard"
             font_name: 字体名称，默认 "Microsoft YaHei"（微软雅黑）
-            font_size: 字号，默认 24
+            font_size: 字号，默认 60
             font_color: 字体颜色，默认 "white"
             font_outline: 描边颜色，默认 "black"
             position: 字幕位置，默认 "bottom"（底部居中）
@@ -923,7 +924,7 @@ class SubtitleAdder:
                 - subtitle_path (str): 字幕文件路径
                 - mode (str, optional): 字幕模式，默认 "hard"
                 - font_name (str, optional): 字体名称，默认 "Microsoft YaHei"
-                - font_size (int, optional): 字号，默认 24
+                - font_size (int, optional): 字号，默认 60
                 - font_color (str, optional): 字体颜色，默认 "white"
                 - font_outline (str, optional): 描边颜色，默认 "black"
                 - position (str, optional): 位置，默认 "bottom"
@@ -950,7 +951,7 @@ class SubtitleAdder:
                     subtitle_path=task["subtitle_path"],
                     mode=task.get("mode", "hard"),
                     font_name=task.get("font_name", "Microsoft YaHei"),
-                    font_size=task.get("font_size", 24),
+                    font_size=task.get("font_size", 60),
                     font_color=task.get("font_color", "white"),
                     font_outline=task.get("font_outline", "black"),
                     position=task.get("position", "bottom"),

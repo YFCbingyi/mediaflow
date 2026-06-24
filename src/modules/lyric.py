@@ -5,6 +5,7 @@
 - cover 模式：将歌词生成为静态图片封面嵌入音频
 """
 
+import logging
 import os
 import re
 import subprocess
@@ -16,6 +17,8 @@ from src.utils.file_helper import (
     validate_file_exists,
     get_output_path,
 )
+
+logger = logging.getLogger(__name__)
 
 # ============================================================
 # LRC 时间标签正则
@@ -105,6 +108,7 @@ def parse_lrc(lrc_path: str) -> List[Dict]:
 
     # 按时间排序
     lyrics.sort(key=lambda x: x["time_ms"])
+    logger.debug(f"解析 LRC 文件：{lrc_path}，共 {len(lyrics)} 句")
     return lyrics
 
 
@@ -221,6 +225,7 @@ def _run_cover_mode(
             "    pip install Pillow"
         )
 
+    logger.info(f"歌词封面模式：{audio_path} -> {output_path}")
     ffmpeg_path = get_ffmpeg_path()
     lyrics_text = _build_lyrics_text(lyrics)
 
@@ -389,6 +394,7 @@ def run(
         os.makedirs(out_dir, exist_ok=True)
 
     # ---- 根据模式执行 ----
+    logger.info(f"开始歌词嵌入：音频={audio_path}，歌词={lrc_path}，模式={mode}")
     if mode == "metadata":
         result = _run_metadata_mode(audio_path, lyrics, output_path)
     else:
@@ -396,6 +402,7 @@ def run(
             audio_path, lyrics, output_path, cover_font, cover_font_size,
         )
 
+    logger.info(result["message"])
     return result
 
 
@@ -416,6 +423,7 @@ def run_batch(file_list: List[Dict]) -> List[Dict]:
         执行结果字典列表，每个元素包含 success/output_path/mode/lyrics_count/message
     """
     results: List[Dict] = []
+    logger.info(f"批量处理歌词嵌入，共 {len(file_list)} 个文件")
     for item in file_list:
         try:
             result = run(

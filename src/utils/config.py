@@ -6,8 +6,11 @@
 - 支持的文件格式白名单
 """
 
+import logging
 from dataclasses import dataclass, field
 from typing import ClassVar
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass

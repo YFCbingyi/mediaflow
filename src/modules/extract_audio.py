@@ -4,9 +4,12 @@
 支持无损模式剥离（源编码与目标格式一致时直接复制）和自定义音频质量参数。
 """
 
+import logging
 import os
 import subprocess
 from typing import List
+
+logger = logging.getLogger(__name__)
 
 from src.core.ffmpeg_base import get_ffmpeg_path, get_ffprobe_path, FFmpegError
 from src.utils.file_helper import (
@@ -102,6 +105,8 @@ def run(
     """
     audio_format = audio_format.lower()
 
+    logger.info(f"开始提取音频：{video_path} -> {audio_format}")
+
     # ================================================================
     # 1. 参数校验
     # ================================================================
@@ -146,6 +151,7 @@ def run(
             lossless_set = LOSSLESS_CODECS.get(audio_format, set())
             if source_codec.lower() in lossless_set:
                 use_copy = True
+                logger.debug(f"源音频编码 {source_codec} 与目标格式 {audio_format} 匹配，使用无损复制")
     except FFmpegError:
         # ffprobe 失败时降级为编码模式，不中断整个流程
         pass
@@ -167,6 +173,8 @@ def run(
 
     cmd.extend(["-y", output_path])
 
+    logger.debug(f"FFmpeg 命令：{' '.join(cmd)}")
+
     # ================================================================
     # 5. 执行 FFmpeg
     # ================================================================
@@ -177,34 +185,42 @@ def run(
         )
         if result.returncode != 0:
             error_msg = result.stderr.strip()
-            return {
+            result_dict = {
                 "success": False,
                 "output_path": output_path,
                 "format": audio_format,
                 "message": f"音频提取失败：{error_msg}",
             }
+            logger.warning(result_dict["message"])
+            return result_dict
 
         mode = "无损复制" if use_copy else "编码"
-        return {
+        result_dict = {
             "success": True,
             "output_path": output_path,
             "format": audio_format,
             "message": f"音频提取成功（{mode}模式），输出文件：{output_path}",
         }
+        logger.info(result_dict["message"])
+        return result_dict
     except subprocess.TimeoutExpired:
-        return {
+        result_dict = {
             "success": False,
             "output_path": output_path,
             "format": audio_format,
             "message": "音频提取超时",
         }
+        logger.warning(result_dict["message"])
+        return result_dict
     except FFmpegError as e:
-        return {
+        result_dict = {
             "success": False,
             "output_path": output_path,
             "format": audio_format,
             "message": f"FFmpeg 执行失败：{e}",
         }
+        logger.warning(result_dict["message"])
+        return result_dict
 
 
 def run_batch(file_list: List[str], **kwargs) -> List[dict]:
@@ -222,6 +238,7 @@ def run_batch(file_list: List[str], **kwargs) -> List[dict]:
     Returns:
         每个文件提取结果的字典列表，顺序与输入 file_list 一致
     """
+    logger.info(f"批量提取音频，共 {len(file_list)} 个文件")
     results: List[dict] = []
     for video_path in file_list:
         result = run(video_path, **kwargs)
@@ -245,6 +262,9 @@ def extract_audio_for_whisper(video_path: str, output_path: str | None = None) -
     Raises:
         RuntimeError: 执行失败时抛出，包含中文错误信息
     """
+    logger.info(f"开始提取 Whisper 音频：{video_path}")
+    logger.debug("提取参数：单声道 16kHz PCM WAV")
+
     # 1. 校验输入文件
     try:
         validate_file_exists(video_path)
@@ -273,6 +293,8 @@ def extract_audio_for_whisper(video_path: str, output_path: str | None = None) -
         output_path,
     ]
 
+    logger.debug(f"FFmpeg 命令：{' '.join(cmd)}")
+
     # 4. 执行 FFmpeg
     try:
         result = subprocess.run(
@@ -287,4 +309,5 @@ def extract_audio_for_whisper(video_path: str, output_path: str | None = None) -
     except OSError as e:
         raise RuntimeError(f"FFmpeg 执行失败：{e}")
 
+    logger.info(f"Whisper 音频提取完成：{output_path}")
     return output_path
