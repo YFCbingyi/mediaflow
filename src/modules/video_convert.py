@@ -9,7 +9,7 @@ import os
 import subprocess
 from typing import Dict, List, Optional
 
-from src.core.ffmpeg_base import get_ffmpeg_path, FFmpegError
+from src.core.ffmpeg_base import check_nvenc_support, get_ffmpeg_path, FFmpegError
 from src.utils.config import config
 from src.utils.file_helper import (
     ensure_output_dir,
@@ -120,6 +120,10 @@ def _build_ffmpeg_args(
     # MKV 默认 libx265，若不支持则降级为 libx264
     if video_codec == "libx265" and not _check_libx265_support(ffmpeg_path):
         video_codec = "libx264"
+
+    # libx264 编码时自动检测并使用 NVENC 硬件加速
+    if video_codec == "libx264" and check_nvenc_support():
+        video_codec = "h264_nvenc"
 
     cmd = [ffmpeg_path, "-i", input_path]
 

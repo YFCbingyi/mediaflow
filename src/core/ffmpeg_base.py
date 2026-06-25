@@ -9,6 +9,7 @@ import os
 import platform
 import shutil
 import subprocess
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +143,40 @@ def check_ffprobe() -> bool:
         return False
     except OSError:
         return False
+
+
+# NVENC 编码器可用性缓存
+_nvenc_available: Optional[bool] = None
+
+
+def check_nvenc_support() -> bool:
+    """检查 FFmpeg 是否支持 h264_nvenc 编码器（结果会被缓存）。
+
+    通过解析 ffmpeg -encoders 输出，查找 h264_nvenc 编码器。
+    结果会被缓存以避免重复调用。
+
+    Returns:
+        支持时返回 True
+    """
+    global _nvenc_available
+    if _nvenc_available is not None:
+        return _nvenc_available
+    try:
+        ffmpeg_path = get_ffmpeg_path()
+        result = subprocess.run(
+            [ffmpeg_path, "-encoders"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+            text=True, encoding="utf-8", errors="replace",
+        )
+        _nvenc_available = "h264_nvenc" in result.stdout
+    except (FFmpegError, FileNotFoundError, subprocess.TimeoutExpired):
+        _nvenc_available = False
+    except OSError:
+        _nvenc_available = False
+    logger.debug(f"h264_nvenc 编码器可用性：{_nvenc_available}")
+    return _nvenc_available
 
 
 def get_ffmpeg_version() -> str:

@@ -9,7 +9,7 @@ import os
 import subprocess
 from typing import Any
 
-from src.core.ffmpeg_base import get_ffmpeg_path, FFmpegError
+from src.core.ffmpeg_base import check_nvenc_support, get_ffmpeg_path, FFmpegError
 from src.utils.file_helper import validate_file_exists, ensure_output_dir, get_output_path
 
 logger = logging.getLogger(__name__)
@@ -195,7 +195,7 @@ def _build_blank_canvas_cmd(
     cmd.extend(["-i", audio_path])
 
     cmd.extend([
-        "-c:v", "libx264",
+        "-c:v", "h264_nvenc" if check_nvenc_support() else "libx264",
         "-c:a", "aac",
         "-shortest",
         "-y", output_path,

@@ -5,6 +5,7 @@
 - clip: 视频截取
 - extract: 音频提取
 - video-convert: 视频格式转换
+- video-merge: 视频合并
 - audio-convert: 音频格式转换
 - merge: 音视频合成
 - lyric: 音频歌词嵌入
@@ -285,7 +286,46 @@ def video_convert(
 
 
 # ============================================================
-# 5. audio-convert - 音频格式转换
+# 5. video-merge - 视频合并
+# ============================================================
+
+@app.command(help="将多个视频文件合并为一个，支持无损合并和重新编码两种模式")
+def video_merge(
+    videos: List[str] = typer.Argument(..., help="至少两个视频文件路径，用空格分隔"),
+    output: Optional[str] = typer.Option(None, "--output", "-o", help="输出文件路径，不指定时自动生成"),
+    codec: Optional[str] = typer.Option(None, "--codec", "-c", help="视频编码器（可选），如 libx264/h264_nvenc，仅在重新编码时生效"),
+    speed: str = typer.Option("fast", "--speed", help="重新编码速度：fast(默认,优先NVENC加速)/balanced/best"),
+    no_lossless: bool = typer.Option(False, "--no-lossless", help="禁用无损合并模式，强制重新编码"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
+):
+    """将多个视频文件合并为一个。"""
+    setup_logging(verbose)
+    from src.modules.video_merge import run as merge_run
+
+    if len(videos) < 2:
+        typer.echo("错误：至少需要提供 2 个视频文件", err=True)
+        raise typer.Exit(code=1)
+
+    logger.info(f"开始合并 {len(videos)} 个视频文件")
+
+    try:
+        result = merge_run(
+            file_list=videos,
+            output_path=output,
+            codec=codec,
+            lossless=not no_lossless,
+            speed=speed,
+        )
+    except Exception as e:
+        result = {"success": False, "output_path": "", "message": f"处理异常：{e}"}
+
+    _print_result(result)
+    if not result.get("success"):
+        raise typer.Exit(code=1)
+
+
+# ============================================================
+# 6. audio-convert - 音频格式转换
 # ============================================================
 
 @app.command(help="音频格式转换，支持 MP3/WAV/FLAC/M4A/OGG/AAC 六种格式互转")
@@ -333,7 +373,7 @@ def audio_convert(
 
 
 # ============================================================
-# 6. merge - 音视频合成
+# 7. merge - 音视频合成
 # ============================================================
 
 @app.command(help="音视频合成，支持替换/混合视频音轨，也可用空白画布生成视频")
@@ -376,7 +416,7 @@ def merge(
 
 
 # ============================================================
-# 7. lyric - 音频歌词嵌入
+# 8. lyric - 音频歌词嵌入
 # ============================================================
 
 @app.command(help="将 LRC 歌词嵌入音频文件，支持写入元数据标签或生成歌词封面")
@@ -419,7 +459,7 @@ def lyric(
 
 
 # ============================================================
-# 8. asr - 语音识别
+# 9. asr - 语音识别
 # ============================================================
 
 @app.command(help="语音识别，从音频生成字幕，支持必剪/剪映/Whisper-CPP/Whisper-Python 四种识别引擎")
@@ -481,7 +521,7 @@ def asr(
 
 
 # ============================================================
-# 9. translate - 字幕翻译
+# 10. translate - 字幕翻译
 # ============================================================
 
 @app.command(help="翻译 SRT 字幕文件，生成双语字幕（原文+译文），无需 API 密钥")
@@ -531,7 +571,7 @@ def translate(
 
 
 # ============================================================
-# 10. auto-subtitle - 自动字幕流水线
+# 11. auto-subtitle - 自动字幕流水线
 # ============================================================
 
 @app.command(help="一键视频自动加字幕：提取音频 → 语音识别 → 生成 SRT → 硬字幕嵌入")
@@ -642,7 +682,7 @@ def auto_subtitle(
 
 
 # ============================================================
-# 10. webui - 启动 Gradio 图形界面
+# 12. webui - 启动 Gradio 图形界面
 # ============================================================
 
 @app.command(help="启动 Gradio 图形界面")

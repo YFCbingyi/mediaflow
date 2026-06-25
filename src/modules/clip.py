@@ -8,7 +8,7 @@ import os
 import subprocess
 from typing import List, Optional, Union
 
-from src.core.ffmpeg_base import get_ffmpeg_path, get_ffprobe_path, FFmpegError
+from src.core.ffmpeg_base import check_nvenc_support, get_ffmpeg_path, get_ffprobe_path, FFmpegError
 from src.utils.config import config
 from src.utils.file_helper import ensure_output_dir, validate_file_exists
 from src.utils.time_parser import parse_time_to_seconds
@@ -175,12 +175,13 @@ def run(
         ]
     else:
         # 精确剪辑：输出侧精确定位 + 重新编码
+        video_codec = "h264_nvenc" if check_nvenc_support() else "libx264"
         cmd = [
             ffmpeg_path,
             "-i", video_path,
             "-ss", str(start_sec),
             "-to", str(end_sec),
-            "-c:v", "libx264",
+            "-c:v", video_codec,
             "-c:a", "aac",
             "-y",
             output_path,

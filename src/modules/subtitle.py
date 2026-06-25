@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import logging
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -226,6 +227,10 @@ def _build_subtitles_filter_str(
     先将 SRT 转换为 ASS（样式写入 ASS 头），再用 ass filter 渲染，
     避免 subtitles filter + force_style 导致的重复渲染问题。
 
+    为避免 Windows 跨盘符路径中的冒号被 FFmpeg filter 解析器误处理，
+    将临时 ASS 文件生成在当前工作目录的 .mediaflow_temp 下,
+    使用无特殊字符的简短文件名，并用相对路径传递。
+
     Args:
         subtitle_path: 字幕文件路径
         font_name: 字体名称
@@ -242,8 +247,14 @@ def _build_subtitles_filter_str(
     """
     alignment = _POSITION_MAP.get(position, 2)
 
-    # 生成 ASS 文件路径（与 SRT 同目录，后缀替换为 .ass）
-    ass_path = os.path.splitext(subtitle_path)[0] + "_temp.ass"
+    # 在 CWD 下创建临时目录，避免跨盘符路径中的冒号被 FFmpeg 误解
+    temp_dir = os.path.join(os.getcwd(), ".mediaflow_temp")
+    os.makedirs(temp_dir, exist_ok=True)
+
+    # 用 hash 生成简短文件名，避免中文/空格等特殊字符
+    import hashlib
+    stem = hashlib.md5(subtitle_path.encode("utf-8")).hexdigest()[:12]
+    ass_path = os.path.join(temp_dir, f"{stem}.ass")
 
     _srt_to_ass(
         srt_path=subtitle_path,
@@ -258,7 +269,11 @@ def _build_subtitles_filter_str(
         video_height=video_height,
     )
 
-    escaped = _escape_filter_path(ass_path)
+    # 使用相对路径（避免盘符冒号）
+    rel_path = os.path.relpath(ass_path).replace("\\", "/")
+    escaped = _escape_filter_path(rel_path)
+    if video_width > 0 and video_height > 0:
+        return f"ass={escaped}:original_size={video_width}x{video_height}"
     return f"ass={escaped}"
 
 
@@ -498,14 +513,17 @@ _SUPPORTED_WRAP_STYLES = {0, 1, 2, 3}
 
 
 def _cleanup_temp_ass(subtitle_path: str) -> None:
-    """清理硬字幕模式下生成的临时 ASS 文件。
+    """清理硬字幕模式下在 .mediaflow_temp/ 下生成的临时 ASS 文件。
 
     Args:
         subtitle_path: 原始字幕文件路径（用于推导 ASS 文件路径）
     """
     if not subtitle_path:
         return
-    ass_path = os.path.splitext(subtitle_path)[0] + "_temp.ass"
+    temp_dir = os.path.join(os.getcwd(), ".mediaflow_temp")
+    import hashlib
+    stem = hashlib.md5(subtitle_path.encode("utf-8")).hexdigest()[:12]
+    ass_path = os.path.join(temp_dir, f"{stem}.ass")
     try:
         if os.path.exists(ass_path):
             os.unlink(ass_path)
@@ -721,7 +739,19 @@ class SubtitleAdder:
             )
 
             if result.returncode != 0:
-                error_detail = result.stderr.decode("utf-8", errors="replace")[:500]
+                stderr_text = result.stderr.decode("utf-8", errors="replace")
+                logger.debug(f"FFmpeg 完整错误输出：\n{stderr_text}")
+                # 过滤掉 FFmpeg 版本/配置等噪音行，只保留实际错误
+                lines = stderr_text.splitlines()
+                error_lines = [
+                    line for line in lines
+                    if not line.startswith("ffmpeg version")
+                    and not line.startswith("  built with")
+                    and not line.startswith("  configuration")
+                    and not line.startswith("  lib")
+                    and "copyright" not in line.lower()
+                ]
+                error_detail = "\n".join(error_lines).strip() or stderr_text[:2000]
                 return {
                     "success": False,
                     "output_path": "",
@@ -789,6 +819,8 @@ class SubtitleAdder:
             video_width=video_width,
             video_height=video_height,
         )
+        # 确保宽高为偶数（h264_nvenc / libx264 不支持奇数宽高）
+        filter_str += ",scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=bilinear"
         return [
             ffmpeg_path,
             "-i", self.video_path,
@@ -833,6 +865,8 @@ class SubtitleAdder:
             video_width=video_width,
             video_height=video_height,
         )
+        # 确保宽高为偶数（h264_nvenc 不支持奇数宽高）
+        filter_str += ",scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=bilinear"
         return [
             ffmpeg_path,
             "-i", self.video_path,
