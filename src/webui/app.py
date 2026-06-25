@@ -11,7 +11,7 @@ from datetime import datetime
 
 import gradio as gr
 
-from src.core.ffmpeg_base import get_ffmpeg_path, FFmpegError
+from src.core.ffmpeg_base import check_nvenc_support, get_ffmpeg_path, FFmpegError
 from src.modules.auto_subtitle import AutoSubtitlePipeline
 from src.modules.asr import ASRManager
 from src.modules.subtitle import SubtitleAdder
@@ -45,7 +45,9 @@ I18N = {
         "tab_video_convert": "视频转换",
         "tab_audio_convert": "音频转换",
         "tab_merge": "音视频合成",
+        "tab_video_merge": "视频合并",
         "tab_lyric": "歌词嵌入",
+        "tab_translate": "字幕翻译",
         # 自动字幕标签页
         "upload_video": "上传视频文件",
         "backend": "识别后端",
@@ -143,7 +145,24 @@ I18N = {
         "btn_extract_start": "开始提取",
         "btn_convert_start": "开始转换",
         "btn_merge_start": "开始合成",
+        "btn_video_merge_start": "开始合并",
+        "btn_translate_start": "开始翻译",
         "btn_lyric_start": "开始嵌入",
+        # 视频合并
+        "table_video_merge": "视频文件列表（至少2个）",
+        "merge_speed": "编码速度",
+        "merge_speed_fast": "快速（NVENC GPU加速）",
+        "merge_speed_balanced": "平衡",
+        "merge_speed_best": "最佳画质",
+        "merge_nvenc_note": "本机支持 NVENC GPU 加速，重新编码优先使用 GPU",
+        "merge_cpu_note": "重新编码使用 CPU 编码（libx264）",
+        # 字幕翻译
+        "input_srt": "输入 SRT 字幕文件",
+        "target_lang_translate": "翻译目标语言",
+        "output_translate": "输出路径（可选）",
+        "download_srt": "下载字幕",
+        # 视频转换 NVENC 提示
+        "video_convert_nvenc_note": "本机支持 NVENC GPU 加速编码，转换将自动使用",
         # 时间
         "download_audio": "下载音频",
         "download_file": "下载文件",
@@ -163,7 +182,9 @@ I18N = {
         "tab_video_convert": "Video Convert",
         "tab_audio_convert": "Audio Convert",
         "tab_merge": "Audio/Video Merge",
+        "tab_video_merge": "Video Merge",
         "tab_lyric": "Lyric Embed",
+        "tab_translate": "Subtitle Translate",
         # Auto Subtitle Tab
         "upload_video": "Upload Video",
         "backend": "ASR Backend",
@@ -261,7 +282,24 @@ I18N = {
         "btn_extract_start": "Start Extract",
         "btn_convert_start": "Start Convert",
         "btn_merge_start": "Start Merge",
+        "btn_video_merge_start": "Start Merge",
+        "btn_translate_start": "Start Translate",
         "btn_lyric_start": "Start Embed",
+        # Video Merge
+        "table_video_merge": "Video Files (at least 2)",
+        "merge_speed": "Encoding Speed",
+        "merge_speed_fast": "Fast (NVENC GPU)",
+        "merge_speed_balanced": "Balanced",
+        "merge_speed_best": "Best Quality",
+        "merge_nvenc_note": "NVENC GPU acceleration detected, re-encoding will use GPU",
+        "merge_cpu_note": "Re-encoding with CPU (libx264)",
+        # Subtitle Translate
+        "input_srt": "Input SRT File",
+        "target_lang_translate": "Target Language",
+        "output_translate": "Output Path (optional)",
+        "download_srt": "Download Subtitle",
+        # Video Convert NVENC hint
+        "video_convert_nvenc_note": "NVENC GPU acceleration detected, conversion will use GPU automatically",
         # Downloads
         "download_audio": "Download Audio",
         "download_file": "Download File",
@@ -1075,6 +1113,11 @@ def build_video_convert_tab(lang="zh"):
             add_t(bitrate, label="video_bitrate", placeholder="video_bitrate_placeholder")
             btn = gr.Button(_("btn_convert_start", lang), variant="primary")
             add_t(btn, value="btn_convert_start")
+            nvenc_check = check_nvenc_support()
+            if nvenc_check:
+                gr.Markdown(f"🌩️ {_('video_convert_nvenc_note', lang)}")
+            else:
+                gr.Markdown(f"💻 {_('merge_cpu_note', lang)}")
 
         with gr.Column(scale=2):
             log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
@@ -1421,6 +1464,181 @@ def build_lyric_tab(lang="zh"):
     )
 
 
+def build_video_merge_tab(lang="zh"):
+    """视频合并标签页：选择多个视频 → 合并参数 → 合并。"""
+    nvenc_check = check_nvenc_support()
+    with gr.Row():
+        with gr.Column(scale=1):
+            video_files = gr.File(
+                label=_("table_video_merge", lang),
+                file_count="multiple",
+                file_types=[".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm", ".ts"],
+            )
+            add_t(video_files, label="table_video_merge")
+            speed = gr.Radio(
+                label=_("merge_speed", lang),
+                choices=[
+                    (_("merge_speed_fast", lang), "fast"),
+                    (_("merge_speed_balanced", lang), "balanced"),
+                    (_("merge_speed_best", lang), "best"),
+                ],
+                value="fast",
+            )
+            add_t(speed, label="merge_speed", choices=[
+                ("merge_speed_fast", "fast"),
+                ("merge_speed_balanced", "balanced"),
+                ("merge_speed_best", "best"),
+            ])
+            no_lossless = gr.Checkbox(label="强制重新编码", value=False)
+            if nvenc_check:
+                gr.Markdown(f"🌩️ {_('merge_nvenc_note', lang)}")
+            else:
+                gr.Markdown(f"💻 {_('merge_cpu_note', lang)}")
+            btn = gr.Button(_("btn_video_merge_start", lang), variant="primary")
+            add_t(btn, value="btn_video_merge_start")
+
+        with gr.Column(scale=2):
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            video_output = gr.File(label=_("download_video", lang), visible=False)
+
+    def process(videos, speed_val, force_recode, progress=gr.Progress()):
+        log_lines = []
+
+        def add_log(msg):
+            log_lines.append(f"[{_get_timestamp()}] {msg}")
+            logger.info(msg)
+
+        if not videos or len(videos) < 2:
+            add_log("请至少上传 2 个视频文件！")
+            yield "\n".join(log_lines) + "\n", None
+            return
+
+        try:
+            file_list = [v.name for v in videos]
+            add_log(f"开始合并 {len(file_list)} 个视频文件...")
+            progress(0.1, "正在合并...")
+            yield "\n".join(log_lines) + "\n", None
+
+            def task():
+                from src.modules.video_merge import run as merge_run
+                return merge_run(
+                    file_list=file_list,
+                    lossless=not force_recode,
+                    speed=speed_val,
+                )
+
+            q, t = _start_task(task)
+            for log_text, result in _poll_logs(q, t, log_lines):
+                yield log_text, None
+
+            if result is None:
+                return
+
+            if result["success"]:
+                add_log(f"✅ {result['message']}")
+                progress(1.0, "完成")
+                yield "\n".join(log_lines) + "\n", \
+                      gr.update(visible=True, value=result["output_path"])
+            else:
+                add_log(f"❌ {result['message']}")
+                yield "\n".join(log_lines) + "\n", None
+
+        except Exception as e:
+            add_log(f"❌ 错误：{str(e)}")
+            yield "\n".join(log_lines) + "\n", None
+
+    btn.click(
+        fn=process,
+        inputs=[video_files, speed, no_lossless],
+        outputs=[log, video_output],
+    )
+
+
+def build_translate_tab(lang="zh"):
+    """字幕翻译标签页：上传 SRT → 选择目标语言 → 翻译。"""
+    from src.modules.translator import TargetLanguage
+
+    target_labels = TargetLanguage.labels()
+    with gr.Row():
+        with gr.Column(scale=1):
+            srt_file = gr.File(
+                label=_("input_srt", lang),
+                file_types=[".srt"],
+            )
+            add_t(srt_file, label="input_srt")
+            target_lang = gr.Dropdown(
+                label=_("target_lang_translate", lang),
+                choices=target_labels,
+                value="简体中文",
+            )
+            add_t(target_lang, label="target_lang_translate")
+            btn = gr.Button(_("btn_translate_start", lang), variant="primary")
+            add_t(btn, value="btn_translate_start")
+
+        with gr.Column(scale=2):
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            srt_output = gr.File(label=_("download_srt", lang), visible=False)
+
+    def process(srt, target, progress=gr.Progress()):
+        log_lines = []
+
+        def add_log(msg):
+            log_lines.append(f"[{_get_timestamp()}] {msg}")
+            logger.info(msg)
+
+        if srt is None:
+            add_log("请上传 SRT 字幕文件！")
+            yield "\n".join(log_lines) + "\n", None
+            return
+
+        try:
+            from src.modules.translator import BingTranslator, TargetLanguage as TL
+            lang_enum = TL.from_label(target)
+            if lang_enum is None:
+                add_log(f"不支持的目标语言：{target}")
+                yield "\n".join(log_lines) + "\n", None
+                return
+
+            add_log(f"开始翻译字幕（{target}）...")
+            progress(0.1, "正在翻译...")
+            yield "\n".join(log_lines) + "\n", None
+
+            output_path = _output_path(srt.name, f"translated_{target}")
+
+            def task():
+                translator = BingTranslator(target_language=lang_enum)
+                translator.translate_srt(srt.name, output_path)
+                return {"success": True, "output_path": output_path, "message": f"翻译完成（{target}）"}
+
+            q, t = _start_task(task)
+            for log_text, result in _poll_logs(q, t, log_lines):
+                yield log_text, None
+
+            if result is None:
+                return
+
+            if result["success"]:
+                add_log(f"✅ {result['message']}")
+                progress(1.0, "完成")
+                yield "\n".join(log_lines) + "\n", \
+                      gr.update(visible=True, value=result["output_path"])
+            else:
+                add_log(f"❌ {result['message']}")
+                yield "\n".join(log_lines) + "\n", None
+
+        except Exception as e:
+            add_log(f"❌ 错误：{str(e)}")
+            yield "\n".join(log_lines) + "\n", None
+
+    btn.click(
+        fn=process,
+        inputs=[srt_file, target_lang],
+        outputs=[log, srt_output],
+    )
+
+
 # ============================================================
 # 应用创建
 # ============================================================
@@ -1432,12 +1650,12 @@ def create_app(lang: str = "zh"):
     ) as app:
         with gr.Row():
             gr.Markdown(f"# 🎬 {_('app_title', lang)}")
-            lang_radio = gr.Radio(
+            lang_radio = gr.Dropdown(
                 choices=[("中文", "zh"), ("English", "en")],
                 value=lang,
-                label=_("language_label", lang),
+                show_label=False,
                 scale=0,
-                min_width=200,
+                min_width=120,
             )
         gr.HTML(_check_ffmpeg(lang))
 
@@ -1474,6 +1692,14 @@ def create_app(lang: str = "zh"):
             with gr.Tab(_("tab_merge", lang), id="merge") as tab_merge:
                 add_t(tab_merge, label="tab_merge")
                 build_merge_tab(lang)
+
+            with gr.Tab(_("tab_video_merge", lang), id="video_merge") as tab_video_merge:
+                add_t(tab_video_merge, label="tab_video_merge")
+                build_video_merge_tab(lang)
+
+            with gr.Tab(_("tab_translate", lang), id="translate") as tab_translate:
+                add_t(tab_translate, label="tab_translate")
+                build_translate_tab(lang)
 
             with gr.Tab(_("tab_lyric", lang), id="lyric") as tab_lyric:
                 add_t(tab_lyric, label="tab_lyric")
