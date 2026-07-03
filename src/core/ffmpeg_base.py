@@ -152,8 +152,8 @@ _nvenc_available: Optional[bool] = None
 def check_nvenc_support() -> bool:
     """检查 FFmpeg 是否支持 h264_nvenc 编码器（结果会被缓存）。
 
-    通过解析 ffmpeg -encoders 输出，查找 h264_nvenc 编码器。
-    结果会被缓存以避免重复调用。
+    不仅检查编码器是否编译进 FFmpeg，还会验证 CUDA 运行时库是否可用。
+    在 Docker 等无 GPU 环境下，即使 FFmpeg 编译了 nvenc 支持也无法使用。
 
     Returns:
         支持时返回 True
@@ -170,7 +170,17 @@ def check_nvenc_support() -> bool:
             timeout=15,
             text=True, encoding="utf-8", errors="replace",
         )
-        _nvenc_available = "h264_nvenc" in result.stdout
+        if "h264_nvenc" not in result.stdout:
+            _nvenc_available = False
+        else:
+            # 编码器存在，但还需要验证 CUDA 运行时库是否可用
+            import ctypes
+            try:
+                ctypes.CDLL("libcuda.so.1")
+                _nvenc_available = True
+            except OSError:
+                logger.info("h264_nvenc 编码器已编译，但 CUDA 运行时库不可用（无 GPU），将使用软件编码")
+                _nvenc_available = False
     except (FFmpegError, FileNotFoundError, subprocess.TimeoutExpired):
         _nvenc_available = False
     except OSError:
