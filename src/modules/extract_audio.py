@@ -145,16 +145,31 @@ def run(
     ffmpeg_path = get_ffmpeg_path()
     use_copy = False
 
+    source_codec = None
+    probe_ok = False
     try:
         source_codec = _detect_audio_codec(video_path)
-        if source_codec is not None:
-            lossless_set = LOSSLESS_CODECS.get(audio_format, set())
-            if source_codec.lower() in lossless_set:
-                use_copy = True
-                logger.debug(f"源音频编码 {source_codec} 与目标格式 {audio_format} 匹配，使用无损复制")
+        probe_ok = True
     except FFmpegError:
         # ffprobe 失败时降级为编码模式，不中断整个流程
         pass
+
+    # 源文件不含音频轨道：提前返回明确提示，避免 ffmpeg 报 "no stream"
+    if probe_ok and source_codec is None:
+        result_dict = {
+            "success": False,
+            "output_path": "",
+            "format": audio_format,
+            "message": "该视频文件不包含音频轨道，无法提取音频",
+        }
+        logger.warning(result_dict["message"])
+        return result_dict
+
+    if source_codec is not None:
+        lossless_set = LOSSLESS_CODECS.get(audio_format, set())
+        if source_codec.lower() in lossless_set:
+            use_copy = True
+            logger.debug(f"源音频编码 {source_codec} 与目标格式 {audio_format} 匹配，使用无损复制")
 
     # ================================================================
     # 4. 构建 FFmpeg 命令
@@ -279,6 +294,14 @@ def extract_audio_for_whisper(video_path: str, output_path: str | None = None) -
     else:
         out_dir = os.path.dirname(os.path.abspath(output_path))
         os.makedirs(out_dir, exist_ok=True)
+
+    # 2.1 提前检测是否含音频轨道，无声视频无需走 ffmpeg
+    try:
+        if _detect_audio_codec(video_path) is None:
+            raise RuntimeError("该视频文件不包含音频轨道，无法进行语音识别")
+    except FFmpegError:
+        # ffprobe 失败时仍尝试 ffmpeg，由后续步骤兜底
+        pass
 
     # 3. 构建 FFmpeg 命令
     ffmpeg_path = get_ffmpeg_path()

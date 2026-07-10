@@ -63,7 +63,7 @@ def _get_video_codec(target_format: str) -> str:
         "mkv": "libx265",
         "flv": "libx264",
         "avi": "libx264",
-        "webm": "libvpx-vp9",
+        "webm": "libvpx",
     }
     return codec_map.get(target_format, "libx264")
 
@@ -136,6 +136,10 @@ def _build_ffmpeg_args(
         cmd.extend(["-r", str(frame_rate)])
     if bitrate:
         cmd.extend(["-b:v", bitrate])
+    elif target_format == "webm":
+        # libvpx (VP8) 默认比特率仅 200k，画质很差；
+        # 改用恒定质量模式（-crf 10 + -b:v 0）保持与之前相当画质且大幅提升速度
+        cmd.extend(["-crf", "10", "-b:v", "0"])
 
     # 音频编码
     cmd.extend(["-c:a", audio_codec])
