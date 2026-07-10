@@ -5,6 +5,7 @@
 - clip: 视频截取
 - extract: 音频提取
 - video-convert: 视频格式转换
+- to-gif: 视频转 GIF
 - video-merge: 视频合并
 - audio-convert: 音频格式转换
 - merge: 音视频合成
@@ -286,7 +287,56 @@ def video_convert(
 
 
 # ============================================================
-# 5. video-merge - 视频合并
+# 5. to-gif - 视频转 GIF
+# ============================================================
+
+@app.command(help="将视频转换为 GIF 动图，支持自定义帧率、分辨率、时间裁剪")
+def to_gif(
+    video: str = typer.Argument(..., help="视频文件路径，支持 glob 通配符批量匹配"),
+    fps: int = typer.Option(10, "--fps", "-f", help="输出 GIF 帧率，默认 10"),
+    width: int = typer.Option(800, "--width", "-w", help="输出宽度，高度按比例缩放，-1 使用原宽"),
+    start_time: Optional[float] = typer.Option(None, "--start-time", "-ss", help="开始裁剪时间（秒），不指定则从开头"),
+    duration: Optional[float] = typer.Option(None, "--duration", "-t", help="持续时长（秒），不指定则到视频结束（建议 10~30 秒，过长会导致 GIF 文件巨大）"),
+    loop: int = typer.Option(0, "--loop", "-l", help="循环次数，0 为无限循环"),
+    no_palette: bool = typer.Option(False, "--no-palette", help="关闭调色板优化（生成速度更快但质量较低）"),
+    output: Optional[str] = typer.Option(None, "--output", "-o", help="输出文件路径，不指定时自动生成"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
+):
+    """视频转 GIF。"""
+    setup_logging(verbose)
+    from src.modules.video_to_gif import run as gif_run
+
+    files = _resolve_files(video)
+    total = len(files)
+    logger.info(f"找到 {total} 个视频文件")
+
+    all_success = True
+    for i, video_path in enumerate(files, 1):
+        _print_progress(i, total, video_path)
+        try:
+            result = gif_run(
+                video_path=video_path,
+                fps=fps,
+                width=width,
+                start_time=start_time,
+                duration=duration,
+                loop=loop,
+                use_palette=not no_palette,
+                output_path=output,
+            )
+        except Exception as e:
+            result = {"success": False, "output_path": "", "message": f"处理异常：{e}"}
+
+        _print_result(result)
+        if not result.get("success"):
+            all_success = False
+
+    if not all_success:
+        raise typer.Exit(code=1)
+
+
+# ============================================================
+# 6. video-merge - 视频合并
 # ============================================================
 
 @app.command(help="将多个视频文件合并为一个，支持无损合并和重新编码两种模式")

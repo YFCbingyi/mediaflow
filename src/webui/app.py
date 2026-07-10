@@ -18,6 +18,7 @@ from src.modules.subtitle import SubtitleAdder
 from src.modules.clip import run as clip_run
 from src.modules.extract_audio import run as extract_run
 from src.modules.video_convert import run as convert_run
+from src.modules.video_to_gif import run as gif_run
 from src.modules.audio_convert import AudioConverter
 from src.modules.audio_merge import run as merge_run
 from src.modules.lyric import run as lyric_run
@@ -163,6 +164,28 @@ I18N = {
         "download_srt": "下载字幕",
         # 视频转换 NVENC 提示
         "video_convert_nvenc_note": "本机支持 NVENC GPU 加速编码，转换将自动使用",
+        # 视频转 GIF
+        "tab_to_gif": "视频转 GIF",
+        "upload_video_gif": "上传视频文件",
+        "gif_fps": "帧率 (fps)",
+        "gif_width": "输出宽度（像素）",
+        "gif_width_placeholder": "默认为 800，输入 -1 使用原宽",
+        "gif_loop": "循环次数",
+        "gif_loop_infinite": "无限循环",
+        "gif_loop_once": "不循环",
+        "gif_loop_3": "循环 3 次",
+        "gif_loop_5": "循环 5 次",
+        "gif_loop_custom": "自定义",
+        "gif_palette": "调色板优化",
+        "gif_palette_info": "开启可获得更高画质（默认开启），关闭则生成速度更快但色彩可能失真",
+        "gif_start_time": "开始时间（秒）",
+        "gif_start_time_placeholder": "留空从开头",
+        "gif_duration": "持续时长（秒）",
+        "gif_duration_placeholder": "留空到视频结束",
+        "btn_gif_start": "开始转换",
+        "download_gif": "下载 GIF",
+        "gif_size_label": "输出大小",
+        "gif_tip": "> 💡 **建议**：GIF 适合 10~30 秒的短视频片段。视频过长会导致文件巨大且处理缓慢，建议配合「开始时间」和「持续时长」截取需要的片段。",
         # 时间
         "download_audio": "下载音频",
         "download_file": "下载文件",
@@ -300,6 +323,28 @@ I18N = {
         "download_srt": "Download Subtitle",
         # Video Convert NVENC hint
         "video_convert_nvenc_note": "NVENC GPU acceleration detected, conversion will use GPU automatically",
+        # Video to GIF
+        "tab_to_gif": "Video to GIF",
+        "upload_video_gif": "Upload Video",
+        "gif_fps": "Frame Rate (fps)",
+        "gif_width": "Output Width (px)",
+        "gif_width_placeholder": "Default 800, enter -1 for original width",
+        "gif_loop": "Loop Count",
+        "gif_loop_infinite": "Infinite",
+        "gif_loop_once": "No Loop",
+        "gif_loop_3": "Loop 3 Times",
+        "gif_loop_5": "Loop 5 Times",
+        "gif_loop_custom": "Custom",
+        "gif_palette": "Palette Optimization",
+        "gif_palette_info": "Better quality (default), disable for faster speed but possible color distortion",
+        "gif_start_time": "Start Time (s)",
+        "gif_start_time_placeholder": "Leave empty for beginning",
+        "gif_duration": "Duration (s)",
+        "gif_duration_placeholder": "Leave empty for full video",
+        "btn_gif_start": "Start Convert",
+        "download_gif": "Download GIF",
+        "gif_size_label": "Output Size",
+        "gif_tip": "> 💡 **Tip**: GIF works best for 10-30s short clips. Longer videos will produce huge files and slow processing. Use \"Start Time\" and \"Duration\" to trim the segment you need.",
         # Downloads
         "download_audio": "Download Audio",
         "download_file": "Download File",
@@ -1184,6 +1229,122 @@ def build_video_convert_tab(lang="zh"):
     )
 
 
+def build_video_to_gif_tab(lang="zh"):
+    """视频转 GIF 标签页：上传视频 → 参数设置 → 转换 GIF。"""
+    gr.Markdown(
+        _("gif_tip", lang)
+    )
+    with gr.Row():
+        with gr.Column(scale=1):
+            video_file = gr.File(
+                label=_("upload_video_gif", lang),
+                file_types=[".mp4", ".mkv", ".mov", ".avi", ".flv", ".webm",
+                            ".mts", ".m2ts"],
+            )
+            add_t(video_file, label="upload_video_gif")
+            with gr.Row():
+                fps = gr.Number(label=_("gif_fps", lang), value=10, minimum=1, maximum=60, step=1)
+                add_t(fps, label="gif_fps")
+                width = gr.Number(label=_("gif_width", lang), value=800, minimum=-1, step=2)
+                add_t(width, label="gif_width")
+            loop = gr.Radio(
+                label=_("gif_loop", lang),
+                choices=[
+                    (_("gif_loop_infinite", lang), 0),
+                    (_("gif_loop_once", lang), -1),
+                    (_("gif_loop_3", lang), 3),
+                    (_("gif_loop_5", lang), 5),
+                ],
+                value=0,
+            )
+            add_t(loop, label="gif_loop", choices=[
+                ("gif_loop_infinite", 0), ("gif_loop_once", -1),
+                ("gif_loop_3", 3), ("gif_loop_5", 5),
+            ])
+            with gr.Row():
+                start_time = gr.Number(
+                    label=_("gif_start_time", lang), value=None,
+                    minimum=0, precision=1,
+                )
+                add_t(start_time, label="gif_start_time")
+                duration = gr.Number(
+                    label=_("gif_duration", lang), value=None,
+                    minimum=0, precision=1,
+                )
+                add_t(duration, label="gif_duration")
+            use_palette = gr.Checkbox(
+                label=_("gif_palette", lang), value=True,
+                info=_("gif_palette_info", lang),
+            )
+            add_t(use_palette, label="gif_palette", info="gif_palette_info")
+            btn = gr.Button(_("btn_gif_start", lang), variant="primary")
+            add_t(btn, value="btn_gif_start")
+
+        with gr.Column(scale=2):
+            log = gr.Textbox(label=_("process_log", lang), lines=20, max_lines=30, interactive=False)
+            add_t(log, label="process_log")
+            gif_output = gr.File(label=_("download_gif", lang), visible=False)
+            add_t(gif_output, label="download_gif")
+
+    def process(video, fps_val, width_val, loop_val, start, dur, palette,
+                progress=gr.Progress()):
+        log_lines = []
+
+        def add_log(msg):
+            log_lines.append(f"[{_get_timestamp()}] {msg}")
+            logger.info(msg)
+
+        if video is None:
+            add_log("请上传视频文件！")
+            yield "\n".join(log_lines) + "\n", None
+            return
+
+        try:
+            output_path = _output_path(video.name, "_to_gif")
+            add_log(f"开始转换 GIF（fps={fps_val}, 宽度={width_val}, 循环={loop_val}）")
+            progress(0.1, "正在转换...")
+            yield "\n".join(log_lines) + "\n", None
+
+            def task():
+                result = gif_run(
+                    video_path=video.name,
+                    fps=int(fps_val or 10),
+                    width=int(width_val or 800),
+                    start_time=start if start and start > 0 else None,
+                    duration=dur if dur and dur > 0 else None,
+                    loop=int(loop_val or 0),
+                    use_palette=palette,
+                    output_path=output_path,
+                )
+                return result
+
+            q, t = _start_task(task)
+            for log_text, result in _poll_logs(q, t, log_lines):
+                yield log_text, None
+
+            if result is None:
+                return
+
+            if result["success"]:
+                add_log(f"✅ {result['message']}")
+                progress(1.0, "完成")
+                yield "\n".join(log_lines) + "\n", \
+                    gr.update(visible=True, value=result["output_path"])
+            else:
+                add_log(f"❌ {result['message']}")
+                yield "\n".join(log_lines) + "\n", None
+
+        except Exception as e:
+            add_log(f"❌ 错误：{str(e)}")
+            yield "\n".join(log_lines) + "\n", None
+
+    btn.click(
+        fn=process,
+        inputs=[video_file, fps, width, loop, start_time, duration, use_palette],
+        outputs=[log, gif_output],
+    )
+
+
 def build_audio_convert_tab(lang="zh"):
     """音频转换标签页：上传音频 → 参数设置 → 转换。"""
     with gr.Row():
@@ -1684,6 +1845,10 @@ def create_app(lang: str = "zh"):
             with gr.Tab(_("tab_video_convert", lang), id="video_convert") as tab_video_convert:
                 add_t(tab_video_convert, label="tab_video_convert")
                 build_video_convert_tab(lang)
+
+            with gr.Tab(_("tab_to_gif", lang), id="to_gif") as tab_to_gif:
+                add_t(tab_to_gif, label="tab_to_gif")
+                build_video_to_gif_tab(lang)
 
             with gr.Tab(_("tab_audio_convert", lang), id="audio_convert") as tab_audio_convert:
                 add_t(tab_audio_convert, label="tab_audio_convert")
