@@ -524,16 +524,17 @@ def asr(
 # 10. translate - 字幕翻译
 # ============================================================
 
-@app.command(help="翻译 SRT 字幕文件，生成双语字幕（原文+译文），无需 API 密钥")
+@app.command(help="翻译 SRT 字幕文件，默认生成双语字幕（原文+译文），可通过 --mono 关闭双语，无需 API 密钥")
 def translate(
     subtitle: str = typer.Argument(..., help="SRT 字幕文件路径，支持 glob 通配符批量匹配"),
     target: str = typer.Option("简体中文", "--target", "-t", help="目标语言，如：英语/日语/韩语/简体中文/繁体中文"),
     output: Optional[str] = typer.Option(None, "--output", "-o", help="输出目录，不指定时在原文件旁生成"),
+    mono: bool = typer.Option(False, "--mono", help="关闭双语字幕，仅输出译文（默认生成双语）"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="开启详细日志输出"),
 ):
-    """翻译 SRT 字幕文件，生成双语字幕。"""
+    """翻译 SRT 字幕文件，默认生成双语字幕。"""
     setup_logging(verbose)
-    from src.modules.translator import BingTranslator, TargetLanguage
+    from src.modules.translator import BingTranslator, TargetLanguage, contains_chinese, convert_srt_to_simplified
 
     lang = TargetLanguage.from_label(target)
     if lang is None:
@@ -549,17 +550,49 @@ def translate(
     for i, srt_path in enumerate(files, 1):
         _print_progress(i, total, srt_path)
         try:
-            # 确定输出路径
+            # 简体中文：根据源内容决定处理方式
+            if target == "简体中文":
+                # 读取部分内容检测源语言是否为中文
+                with open(srt_path, "r", encoding="utf-8") as f:
+                    sample = f.read(2000)
+                if contains_chinese(sample):
+                    # 中文 → 简体中文：繁转简
+                    if output:
+                        out_dir = os.path.abspath(output)
+                        os.makedirs(out_dir, exist_ok=True)
+                        out_path = os.path.join(out_dir, os.path.basename(srt_path))
+                    else:
+                        out_path = srt_path
+                    convert_srt_to_simplified(srt_path, out_path)
+                    logger.info(f"繁转简完成 -> {out_path}")
+                else:
+                    # 非中文 → 简体中文：调用翻译 API
+                    if output:
+                        out_dir = os.path.abspath(output)
+                        os.makedirs(out_dir, exist_ok=True)
+                        out_path = os.path.join(out_dir, os.path.basename(srt_path))
+                    else:
+                        stem, ext = os.path.splitext(srt_path)
+                        suffix = ".bilingual.srt" if not mono else ".srt"
+                        out_path = f"{stem}{suffix}"
+                    translator = BingTranslator(target_language=lang)
+                    translator.translate_srt(srt_path, out_path, bilingual=not mono)
+                    translator.stop()
+                    logger.info(f"翻译完成 -> {out_path}")
+                continue
+
+            # 翻译
             if output:
                 out_dir = os.path.abspath(output)
                 os.makedirs(out_dir, exist_ok=True)
                 out_path = os.path.join(out_dir, os.path.basename(srt_path))
             else:
-                stem, _ = os.path.splitext(srt_path)
-                out_path = f"{stem}.bilingual.srt"
+                stem, ext = os.path.splitext(srt_path)
+                suffix = ".bilingual.srt" if not mono else ".srt"
+                out_path = f"{stem}{suffix}"
 
             translator = BingTranslator(target_language=lang)
-            translator.translate_srt(srt_path, out_path)
+            translator.translate_srt(srt_path, out_path, bilingual=not mono)
             translator.stop()
             logger.info(f"翻译完成 -> {out_path}")
         except Exception as e:
@@ -595,6 +628,7 @@ def auto_subtitle(
 
     # ── 翻译 ──
     target_lang: Optional[str] = typer.Option(None, "--target-lang", "-t", help="翻译目标语言，如：英语/日语/韩语（不指定则不翻译）"),
+    mono: bool = typer.Option(False, "--mono", help="关闭双语字幕，仅输出译文（默认生成双语）"),
 
     # ── 音频预处理 ──
     denoise: bool = typer.Option(False, "--denoise/--no-denoise", help="启用降噪滤镜（highpass+lowpass 过滤背景噪音）"),
@@ -657,6 +691,7 @@ def auto_subtitle(
                 target_language=target_lang,
                 subtitle_mode=subtitle_mode,
                 wrap_style=wrap_style,
+                bilingual=not mono,
                 # 音频预处理参数
                 denoise=denoise,
                 highpass=highpass,

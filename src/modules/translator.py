@@ -80,6 +80,61 @@ class TargetLanguage(Enum):
 
 
 # ============================================================
+# 繁转简工具
+# ============================================================
+
+def contains_chinese(text: str) -> bool:
+    """检测文本是否包含中文字符（CJK 统一表意文字）。
+
+    Args:
+        text: 待检测的文本
+
+    Returns:
+        是否包含中文字符
+    """
+    return any('\u4e00' <= c <= '\u9fff' for c in text)
+
+
+def to_simplified_chinese(text: str) -> str:
+    """将繁体中文转换为简体中文。
+
+    Args:
+        text: 待转换的文本（含繁体中文）
+
+    Returns:
+        转换后的简体中文文本
+    """
+    try:
+        import zhconv
+        return zhconv.convert(text, "zh-hans")
+    except ImportError:
+        logger.warning("zhconv 未安装，无法执行繁转简")
+        return text
+
+
+def convert_srt_to_simplified(input_path: str, output_path: Optional[str] = None) -> str:
+    """将 SRT 字幕文件中的繁体中文转换为简体中文。
+
+    Args:
+        input_path: 输入 SRT 文件路径
+        output_path: 输出 SRT 文件路径，为 None 时覆盖原文件
+
+    Returns:
+        输出文件路径
+    """
+    from pathlib import Path
+
+    inp = Path(input_path)
+    out = Path(output_path) if output_path else inp
+
+    content = inp.read_text(encoding="utf-8")
+    converted = to_simplified_chinese(content)
+    out.write_text(converted, encoding="utf-8")
+    logger.info(f"繁转简完成：{input_path} -> {out}")
+    return str(out)
+
+
+# ============================================================
 # 字幕数据结构
 # ============================================================
 
@@ -258,18 +313,24 @@ class BingTranslator:
         logger.info(f"翻译完成，共 {len(translated)} 条")
         return [data.translated_text for data in translated]
 
-    def translate_srt(self, input_path: str, output_path: str) -> None:
-        """翻译 SRT 字幕文件，输出双语字幕。
+    def translate_srt(self, input_path: str, output_path: str, bilingual: bool = True) -> None:
+        """翻译 SRT 字幕文件。
 
-        双语格式：
+        双语格式（bilingual=True）：
             1
             00:00:01,000 --> 00:00:04,000
             原文
             译文
 
+        单语格式（bilingual=False）：
+            1
+            00:00:01,000 --> 00:00:04,000
+            译文
+
         Args:
             input_path: 输入 SRT 文件路径
             output_path: 输出 SRT 文件路径
+            bilingual: 是否输出双语字幕，默认 True
         """
         import re
         import json
@@ -304,11 +365,14 @@ class BingTranslator:
         # 翻译
         translations = self.translate(texts_to_translate)
 
-        # 组装双语 SRT
+        # 组装 SRT
         out_lines = []
         for i, (idx, ts, original) in enumerate(parsed_blocks):
             translated = translations[i] if i < len(translations) else ""
-            out_lines.append(f"{idx}\n{ts}\n{original}\n{translated}\n")
+            if bilingual:
+                out_lines.append(f"{idx}\n{ts}\n{original}\n{translated}\n")
+            else:
+                out_lines.append(f"{idx}\n{ts}\n{translated}\n")
 
         Path(output_path).write_text("\n".join(out_lines), encoding="utf-8")
 

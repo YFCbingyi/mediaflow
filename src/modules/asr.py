@@ -115,12 +115,17 @@ class ASRData:
 
     支持输出多种字幕格式：SRT、TXT、JSON、ASS。
     自动过滤空片段并按时间排序。
+
+    Attributes:
+        segments: 识别片段列表
+        language: 检测到的源语言代码（如 "zh"、"en"），None 表示未知
     """
 
-    def __init__(self, segments: List[ASRDataSeg]):
+    def __init__(self, segments: List[ASRDataSeg], language: Optional[str] = None):
         filtered = [seg for seg in segments if seg.text and seg.text.strip()]
         filtered.sort(key=lambda x: x.start_time)
         self.segments = filtered
+        self.language = language
 
     def __iter__(self):
         return iter(self.segments)
@@ -1312,6 +1317,10 @@ class WhisperPythonASR:
             if self.language:
                 transcribe_kwargs["language"] = self.language
 
+            # 中文引导输出简体字
+            if self.language == "zh":
+                transcribe_kwargs["initial_prompt"] = "你好，我们需要使用简体中文，以下是普通话的句子。"
+
             # V2.0: 新增解码参数调优
             if self.beam_size is not None:
                 transcribe_kwargs["beam_size"] = self.beam_size
@@ -1340,7 +1349,7 @@ class WhisperPythonASR:
 
                 callback(100, "识别完成")
                 logger.info("WhisperPythonASR 识别完成（faster-whisper）")
-                return ASRData(segments)
+                return ASRData(segments, language=detected_language)
             else:
                 # openai-whisper API：transcribe() 返回 dict
                 transcribe_kwargs["word_timestamps"] = True
@@ -1360,7 +1369,7 @@ class WhisperPythonASR:
 
                 callback(100, "识别完成")
                 logger.info("WhisperPythonASR 识别完成（openai-whisper）")
-                return ASRData(segments)
+                return ASRData(segments, language=result.get("language"))
 
         finally:
             # 清理临时文件

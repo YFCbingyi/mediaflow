@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 from src.modules.extract_audio import run as extract_audio
 from src.modules.asr import ASRManager
 from src.modules.subtitle import SubtitleAdder
-from src.modules.translator import BingTranslator, TargetLanguage
+from src.modules.translator import BingTranslator, TargetLanguage, convert_srt_to_simplified, contains_chinese
 from src.utils.file_helper import validate_file_exists, get_file_format
 from src.utils.config import config
 
@@ -77,6 +77,8 @@ class AutoSubtitlePipeline:
         temp_audio_format: str = "mp3",
         # V2.0: 计算类型
         compute_type: str = "float16",
+        # 双语字幕
+        bilingual: bool = True,
     ):
         logger.info(
             f"初始化自动字幕流水线：视频={video_path}，ASR后端={asr_backend}，字幕模式={subtitle_mode}"
@@ -140,6 +142,7 @@ class AutoSubtitlePipeline:
         # V2.0: 临时音频格式 & 计算类型
         self.temp_audio_format = temp_audio_format
         self.compute_type = compute_type
+        self.bilingual = bilingual
 
         # 解析视频文件名
         video_path_obj = Path(video_path)
@@ -312,16 +315,44 @@ class AutoSubtitlePipeline:
             # Stage 5 (可选): 翻译字幕
             # ================================================================
             if self.target_language:
-                logger.info(f"Stage 5：开始翻译为{self.target_language}")
-                stage_callback("translate", 0, f"开始翻译为{self.target_language}...")
+                if self.target_language == "简体中文":
+                    # 判断源语言是否为中文
+                    source_is_chinese = False
+                    if asr_data.language:
+                        source_is_chinese = asr_data.language.startswith("zh")
+                    elif self.asr_kwargs.get("language"):
+                        source_is_chinese = self.asr_kwargs["language"].startswith("zh")
+                    else:
+                        # 回退：通过文本内容检测
+                        sample = " ".join(seg.text for seg in asr_data.segments[:10])
+                        source_is_chinese = contains_chinese(sample)
 
-                lang = TargetLanguage.from_label(self.target_language)
-                translator = BingTranslator(target_language=lang)
-                translator.translate_srt(srt_path, srt_path)
-                translator.stop()
+                    if source_is_chinese:
+                        logger.info("Stage 5：源语言为中文，执行繁转简")
+                        stage_callback("translate", 0, "正在转换简体中文...")
+                        convert_srt_to_simplified(srt_path, srt_path)
+                        stage_callback("translate", 100, "繁转简完成")
+                        logger.info("Stage 5：繁转简完成")
+                    else:
+                        logger.info("Stage 5：源语言为非中文，调用翻译引擎翻译为简体中文")
+                        stage_callback("translate", 0, "正在翻译为简体中文...")
+                        lang = TargetLanguage.from_label("简体中文")
+                        translator = BingTranslator(target_language=lang)
+                        translator.translate_srt(srt_path, srt_path, bilingual=self.bilingual)
+                        translator.stop()
+                        logger.info("Stage 5：翻译为简体中文完成")
+                        stage_callback("translate", 100, "翻译为简体中文完成")
+                else:
+                    logger.info(f"Stage 5：开始翻译为{self.target_language}")
+                    stage_callback("translate", 0, f"开始翻译为{self.target_language}...")
 
-                logger.info(f"Stage 5：翻译为{self.target_language}完成")
-                stage_callback("translate", 100, f"翻译为{self.target_language}完成")
+                    lang = TargetLanguage.from_label(self.target_language)
+                    translator = BingTranslator(target_language=lang)
+                    translator.translate_srt(srt_path, srt_path, bilingual=self.bilingual)
+                    translator.stop()
+
+                    logger.info(f"Stage 5：翻译为{self.target_language}完成")
+                    stage_callback("translate", 100, f"翻译为{self.target_language}完成")
 
             # ================================================================
             # Stage 6: 嵌入字幕
