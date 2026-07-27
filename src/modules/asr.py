@@ -124,8 +124,58 @@ class ASRData:
     def __init__(self, segments: List[ASRDataSeg], language: Optional[str] = None):
         filtered = [seg for seg in segments if seg.text and seg.text.strip()]
         filtered.sort(key=lambda x: x.start_time)
+        filtered = self._split_long_segments(filtered)
         self.segments = filtered
         self.language = language
+
+    @staticmethod
+    def _split_long_segments(segments: List[ASRDataSeg],
+                              max_duration_ms: int = 8000,
+                              max_chars: int = 40) -> List[ASRDataSeg]:
+        """按标点拆分超长 segment，确保合理的字幕时长和长度。"""
+        import re
+        result: List[ASRDataSeg] = []
+        for seg in segments:
+            duration = seg.end_time - seg.start_time
+            text_len = len(seg.text)
+
+            if duration <= max_duration_ms and text_len <= max_chars:
+                result.append(seg)
+                continue
+
+            # 按句子级标点拆分
+            parts = re.split(r'([。！？.!?\n])', seg.text)
+            sentences = [''.join(pair) for pair in
+                         zip(parts[0::2], parts[1::2] + [''])]
+            sentences = [s.strip() for s in sentences if s.strip()]
+
+            if len(sentences) <= 1:
+                # 无法按标点拆分 → 按最大字符数等分，时间按比例分配
+                if text_len == 0:
+                    continue
+                ratio = duration / text_len
+                pos = 0
+                while pos < text_len:
+                    end = min(pos + max_chars, text_len)
+                    chunk = seg.text[pos:end]
+                    chunk_start = seg.start_time + int(pos * ratio)
+                    chunk_end = seg.start_time + int(end * ratio)
+                    result.append(ASRDataSeg(chunk, chunk_start, chunk_end))
+                    pos = end
+            else:
+                # 按句子拆分，时间按文本长度比例分配
+                if text_len == 0:
+                    continue
+                ratio = duration / text_len
+                char_pos = 0
+                for sent in sentences:
+                    chunk_start = seg.start_time + int(char_pos * ratio)
+                    char_pos += len(sent)
+                    chunk_end = seg.start_time + int(char_pos * ratio)
+                    if sent:
+                        result.append(ASRDataSeg(sent, chunk_start, chunk_end))
+
+        return result
 
     def __iter__(self):
         return iter(self.segments)
@@ -1043,10 +1093,6 @@ class WhisperCppASR:
                 cmd.append("--no-gpu")
             cmd.extend(["--output-file", str(output_path.with_suffix(""))])
 
-        if self.language == "zh":
-            cmd.extend(["--prompt",
-                        "你好，我们需要使用简体中文，以下是普通话的句子。"])
-
         return cmd
 
     def run(self, callback: Optional[Callable[[int, str], None]] = None,
@@ -1212,7 +1258,7 @@ class WhisperPythonASR:
                  device: str = "auto",
                  beam_size: int = 5,
                  temperature: float = 0.0,
-                 vad_filter: bool = False,
+                 vad_filter: bool = True,
                  compute_type: str = "float16"):
         self.audio_input = audio_input
         self.model_name = model_name
@@ -1318,8 +1364,6 @@ class WhisperPythonASR:
                 transcribe_kwargs["language"] = self.language
 
             # 中文引导输出简体字
-            if self.language == "zh":
-                transcribe_kwargs["initial_prompt"] = "你好，我们需要使用简体中文，以下是普通话的句子。"
 
             # V2.0: 新增解码参数调优
             if self.beam_size is not None:
